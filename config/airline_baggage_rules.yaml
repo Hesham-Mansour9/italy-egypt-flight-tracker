@@ -1,0 +1,216 @@
+# Airline Baggage Rules & Pre-Booked Online Fee Schedule (EUR per one-way direction)
+# Round-trip offers automatically double unbundled per-direction bag fees.
+# Live API fees (when returned by Duffel ancillaries or SerpApi booking_options)
+# take precedence over this tariff schedule.
+
+airlines:
+  MS:
+    canonical_name: "EgyptAir"
+    aliases: ["EgyptAir", "Egypt Air", "MS"]
+    category: "full_service"
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 8
+      carry_on_dims: "55x40x20 cm"
+      checked_bags: 1
+      checked_max_kg: 23
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 23
+        fees: { low: 0.0, shoulder: 0.0, peak: 0.0 }
+      - max_kg: 32
+        fees: { low: 0.0, shoulder: 0.0, peak: 0.0 }
+        overweight_note: "Standard EgyptAir Economy often includes 2x 23kg pieces; a single bag >23kg incurs a heavy-piece fee."
+    explicit_excluded_checked_fee_eur: 55.0
+    warnings:
+      - "EgyptAir Economy carry-on limit is 8 kg (55x40x20 cm) + 1 personal item."
+
+  NP:
+    canonical_name: "Nile Air"
+    aliases: ["Nile Air", "NileAir", "NP"]
+    category: "full_service"
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 7
+      carry_on_dims: "56x36x23 cm"
+      checked_bags: 1
+      checked_max_kg: 30
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 30
+        fees: { low: 0.0, shoulder: 0.0, peak: 0.0 }
+      - max_kg: 32
+        fees: { low: 16.0, shoulder: 16.0, peak: 16.0 }
+    explicit_excluded_checked_fee_eur: 45.0
+    warnings:
+      - "Nile Air Economy carry-on limit is 7 kg (56x36x23 cm) + 3 kg laptop bag, though 30 kg checked baggage is included."
+
+  AZ:
+    canonical_name: "ITA Airways"
+    aliases: ["ITA Airways", "ITA", "Alitalia", "AZ"]
+    category: "full_service_branded"
+    assume_light_when_unknown: true
+    classic_brand_keywords: ["classic", "flex", "business", "superior"]
+    light_brand_keywords: ["light", "basic"]
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 8
+      carry_on_dims: "55x35x25 cm"
+      checked_bags: 0
+      checked_max_kg: 23
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 23
+        fees: { low: 60.0, shoulder: 60.0, peak: 60.0 }
+      - max_kg: 32
+        fees: { low: 135.0, shoulder: 135.0, peak: 135.0 }
+    warnings:
+      - "ITA Airways Economy Light excludes checked bags (~€60/dir); verify Classic fare before checkout. Carry-on max 8 kg."
+
+  "NO":
+    canonical_name: "Neos"
+    aliases: ["Neos", "Neos Air", "NO"]
+    category: "full_service_leisure"
+    assume_light_when_unknown: true
+    classic_brand_keywords: ["relax", "freedom", "premium", "extra"]
+    light_brand_keywords: ["promo", "light", "basic"]
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 8
+      carry_on_dims: "55x40x20 cm"
+      checked_bags: 0
+      checked_max_kg: 23
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 15
+        fees: { low: 50.0, shoulder: 50.0, peak: 50.0 }
+      - max_kg: 23
+        fees: { low: 75.0, shoulder: 75.0, peak: 75.0 }
+      - max_kg: 32
+        fees: { low: 115.0, shoulder: 115.0, peak: 115.0 }
+    warnings:
+      - "Neos strictly weighs cabin trolleys (8 kg max, 55x40x20 cm) at Italian check-in counters; Promo fares exclude hold bags."
+
+  W4:
+    canonical_name: "Wizz Air"
+    aliases: ["Wizz Air", "Wizz Air Malta", "WizzAir", "W4", "W6"]
+    category: "low_cost"
+    included:
+      personal_item: true
+      carry_on_bags: 0
+      carry_on_max_kg: 10
+      carry_on_dims: "40x30x20 cm (under-seat only)"
+      checked_bags: 0
+      checked_max_kg: 0
+    carry_on_fee_eur:
+      low: 21.0
+      shoulder: 28.0
+      peak: 38.0
+    checked_tiers_kg:
+      - max_kg: 10
+        fees: { low: 19.0, shoulder: 27.0, peak: 39.0 }
+      - max_kg: 20
+        fees: { low: 29.0, shoulder: 42.0, peak: 58.0 }
+      - max_kg: 26
+        fees: { low: 39.0, shoulder: 54.0, peak: 74.0 }
+      - max_kg: 32
+        fees: { low: 49.0, shoulder: 66.0, peak: 89.0 }
+    warnings:
+      - "WIZZ AIR GATE PENALTY: Base fare includes ONLY 1 under-seat bag (40x30x20 cm). Bringing an unbooked cabin trolley or oversized backpack to the gate incurs a €65-€75 penalty fee!"
+
+  W6:
+    alias_of: "W4"
+
+  U2:
+    canonical_name: "easyJet"
+    aliases: ["easyJet", "easyJet Europe", "U2", "EJU", "EZY"]
+    category: "low_cost"
+    included:
+      personal_item: true
+      carry_on_bags: 0
+      carry_on_max_kg: 15
+      carry_on_dims: "45x36x20 cm (under-seat only)"
+      checked_bags: 0
+      checked_max_kg: 0
+    carry_on_fee_eur:
+      low: 26.0
+      shoulder: 32.0
+      peak: 39.0
+    checked_tiers_kg:
+      - max_kg: 15
+        fees: { low: 25.0, shoulder: 32.0, peak: 40.0 }
+      - max_kg: 23
+        fees: { low: 33.0, shoulder: 42.0, peak: 52.0 }
+      - max_kg: 32
+        base_23kg_tier: true
+        extra_per_3kg_eur: 15.0
+    warnings:
+      - "EASYJET GATE PENALTY: Base fare includes ONLY 1 under-seat bag (45x36x20 cm). Oversized/extra cabin bags at the boarding gate incur a flat €60 (£60) hold fee!"
+
+  SM:
+    canonical_name: "Air Cairo"
+    aliases: ["Air Cairo", "AirCairo", "SM"]
+    category: "hybrid"
+    assume_light_when_unknown: false
+    classic_brand_keywords: ["flex", "standard", "classic"]
+    light_brand_keywords: ["light", "promo", "basic"]
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 7
+      carry_on_dims: "55x40x23 cm"
+      checked_bags: 1
+      checked_max_kg: 23
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 23
+        fees: { low: 0.0, shoulder: 0.0, peak: 0.0 }
+      - max_kg: 30
+        fees: { low: 25.0, shoulder: 25.0, peak: 25.0 }
+    explicit_excluded_checked_fee_eur: 45.0
+    warnings:
+      - "Air Cairo cabin bag limit is strictly 7 kg (55x40x23 cm); Promo Light fares may exclude checked luggage."
+
+  E5:
+    canonical_name: "Air Arabia Egypt"
+    aliases: ["Air Arabia Egypt", "Air Arabia", "Air Arabia Maroc", "E5", "G9"]
+    category: "low_cost"
+    included:
+      personal_item: true
+      carry_on_bags: 1
+      carry_on_max_kg: 10
+      carry_on_dims: "55x40x20 cm"
+      checked_bags: 0
+      checked_max_kg: 0
+    carry_on_fee_eur:
+      low: 0.0
+      shoulder: 0.0
+      peak: 0.0
+    checked_tiers_kg:
+      - max_kg: 20
+        fees: { low: 26.0, shoulder: 32.0, peak: 38.0 }
+      - max_kg: 30
+        fees: { low: 36.0, shoulder: 44.0, peak: 52.0 }
+      - max_kg: 40
+        fees: { low: 52.0, shoulder: 62.0, peak: 72.0 }
+    warnings:
+      - "Air Arabia Egypt enforces a 10 kg COMBINED cabin weight limit (trolley + personal item weighed together); unbooked airport checked weight costs ~€12/kg."

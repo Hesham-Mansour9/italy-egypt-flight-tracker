@@ -1,0 +1,138 @@
+"""Tests for SerpApi/Duffel payload parsing and Alexandria HBE<->ALY normalization."""
+
+from types import SimpleNamespace
+
+from flight_tracker.airports import canonical_airport, normalize_airport_for_provider
+from flight_tracker.providers.base import SearchRequest
+from flight_tracker.providers.direct_gf_provider import parse_fast_flights_results
+from flight_tracker.providers.duffel_provider import parse_duffel_response
+from flight_tracker.providers.serpapi_provider import parse_serpapi_response
+
+
+def test_alexandria_hbe_aly_normalization() -> None:
+    assert canonical_airport("HBE") == "ALY"
+    assert canonical_airport("hbe") == "ALY"
+    assert normalize_airport_for_provider("HBE", "serpapi") == "ALY"
+    assert normalize_airport_for_provider("HBE", "google_flights_direct") == "ALY"
+
+
+def test_parse_serpapi_multi_airport_response() -> None:
+    req = SearchRequest(
+        origins=["BGY", "MXP"],
+        destinations=["SPX", "ALY", "CAI"],
+        outbound_date="2027-04-15",
+    )
+    payload = {
+        "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights?hl=en"},
+        "best_flights": [
+            {
+                "flights": [
+                    {
+                        "departure_airport": {"id": "BGY", "name": "Milan Bergamo", "time": "2027-04-15 06:25"},
+                        "arrival_airport": {"id": "SPX", "name": "Sphinx Intl", "time": "2027-04-15 11:15"},
+                        "airline": "Wizz Air Malta",
+                        "flight_number": "W4 6311",
+                    }
+                ],
+                "total_duration": 230,
+                "price": 39,
+                "extensions": ["Carry-on bag for a fee", "Checked bag for a fee"],
+                "booking_token": "tok_w4",
+            }
+        ],
+        "other_flights": [
+            {
+                "flights": [
+                    {
+                        "departure_airport": {"id": "MXP", "name": "Milan Malpensa", "time": "2027-04-15 14:00"},
+                        "arrival_airport": {"id": "HBE", "name": "Alexandria", "time": "2027-04-15 18:30"},
+                        "airline": "Air Arabia Egypt",
+                        "flight_number": "E5 712",
+                    }
+                ],
+                "total_duration": 210,
+                "price": 82,
+                "extensions": ["Carry-on bag included"],
+            }
+        ],
+    }
+
+    offers = parse_serpapi_response(payload, req)
+    assert len(offers) == 2
+    assert offers[0].airline_code == "W4"
+    assert offers[0].included_carry_on_bags == 0
+    assert offers[0].included_checked_bags == 0
+    assert offers[0].booking_token == "tok_w4"
+    assert offers[1].destination == "ALY"  # HBE auto-normalized to ALY
+    assert offers[1].included_carry_on_bags == 1
+
+
+def test_parse_duffel_response() -> None:
+    req = SearchRequest(origins=["FCO"], destinations=["CAI"], outbound_date="2027-04-15")
+    payload = {
+        "data": {
+            "offers": [
+                {
+                    "id": "off_123",
+                    "total_amount": "189.50",
+                    "total_currency": "EUR",
+                    "slices": [
+                        {
+                            "fare_brand_name": "Economy Classic",
+                            "segments": [
+                                {
+                                    "origin": {"iata_code": "FCO", "name": "Rome Fiumicino"},
+                                    "destination": {"iata_code": "CAI", "name": "Cairo Intl"},
+                                    "departing_at": "2027-04-15T12:30:00",
+                                    "arriving_at": "2027-04-15T16:55:00",
+                                    "marketing_carrier": {"iata_code": "AZ", "name": "ITA Airways"},
+                                    "marketing_carrier_flight_number": "896",
+                                    "passengers": [
+                                        {
+                                            "baggages": [
+                                                {"type": "carry_on", "quantity": 1},
+                                                {"type": "checked", "quantity": 1},
+                                            ]
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+
+    offers = parse_duffel_response(payload, req)
+    assert len(offers) == 1
+    assert offers[0].airline_code == "AZ"
+    assert offers[0].fare_brand == "Economy Classic"
+    assert offers[0].included_carry_on_bags == 1
+    assert offers[0].included_checked_bags == 1
+    assert offers[0].base_fare_eur == 189.50
+
+
+def test_parse_fast_flights_v3_results() -> None:
+    req = SearchRequest(origins=["BGY"], destinations=["SPX"], outbound_date="2027-04-15")
+    mock_result = [
+        SimpleNamespace(
+            type="W4",
+            price=41,
+            airlines=["Wizz Air"],
+            flights=[
+                SimpleNamespace(
+                    from_airport=SimpleNamespace(code="BGY", name="Milan Bergamo"),
+                    to_airport=SimpleNamespace(code="SPX", name="Sphinx Intl"),
+                    departure=SimpleNamespace(date=(2027, 4, 15), time=(6, 25)),
+                    arrival=SimpleNamespace(date=(2027, 4, 15), time=(11, 15)),
+                    duration=230,
+                )
+            ],
+        )
+    ]
+    offers = parse_fast_flights_results(mock_result, "BGY", "SPX", req)
+    assert len(offers) == 1
+    assert offers[0].airline_code == "W4"
+    assert offers[0].departure_dt == "2027-04-15 06:25"
+    assert offers[0].base_fare_eur == 41.0

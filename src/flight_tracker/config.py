@@ -1,0 +1,145 @@
+"""Application settings loaded from environment variables and .env."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .airports import RED_SEA_HUBS, canonical_airport
+from .models import BaggageRequirement, TripType
+
+
+def _parse_csv(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+class Settings(BaseSettings):
+    """Typed configuration for routes, baggage, thresholds, providers, and alerts."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Route & Airports
+    origins: str = "MXP,BGY,LIN,FCO,VCE,NAP,BLQ"
+    destinations: str = "CAI,SPX,ALY"
+    include_red_sea_hubs: bool = False
+    trip_type: TripType = "one_way"
+    date_from: str = ""
+    date_to: str = ""
+    lookahead_days_start: int = Field(default=14, ge=1, le=365)
+    lookahead_days_end: int = Field(default=45, ge=1, le=365)
+    departure_weekdays: str = ""
+    return_stay_days: int = Field(default=7, ge=1, le=90)
+    max_stops: int = Field(default=1, ge=0, le=3)
+    max_dates_per_run: int = Field(default=5, ge=1, le=30)
+    target_airlines_only: bool = True
+
+    # Baggage Requirements
+    require_personal_item: bool = True
+    require_carry_on: bool = True
+    carry_on_weight_kg: int = Field(default=10, ge=0, le=20)
+    require_checked_bag: bool = True
+    checked_bag_weight_kg: int = Field(default=23, ge=0, le=40)
+
+    # Deal Thresholds & Anti-Spam
+    target_budget_eur: float = Field(default=130.0, gt=0)
+    min_price_drop_eur: float = Field(default=10.0, ge=1.0)
+    alert_cooldown_hours: int = Field(default=12, ge=0)
+    tracking_granularity: Literal["corridor_date", "route_date"] = "corridor_date"
+
+    # Providers & Quota Guard
+    provider_mode: Literal["auto", "serpapi", "duffel", "google_flights_direct", "mock"] = "auto"
+    serpapi_api_key: str = ""
+    serpapi_fetch_booking_options: bool = False
+    serpapi_daily_limit: int = Field(default=8, ge=1)
+    serpapi_monthly_limit: int = Field(default=200, ge=1)
+
+    duffel_access_token: str = ""
+    duffel_daily_limit: int = Field(default=40, ge=1)
+    duffel_monthly_limit: int = Field(default=1200, ge=1)
+
+    search_cache_ttl_minutes: int = Field(default=25, ge=0)
+
+    # Notifications
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_to_email: str = ""
+    always_send_email: bool = False
+
+    # Storage & Rules
+    db_path: str = "data/flight_tracker.db"
+    baggage_rules_path: str = ""
+
+    @property
+    def origin_list(self) -> list[str]:
+        return [canonical_airport(code) for code in _parse_csv(self.origins)]
+
+    @property
+    def destination_list(self) -> list[str]:
+        dests = [canonical_airport(code) for code in _parse_csv(self.destinations)]
+        if self.include_red_sea_hubs:
+            for hub in RED_SEA_HUBS:
+                if hub not in dests:
+                    dests.append(hub)
+        return dests
+
+    @property
+    def baggage_requirement(self) -> BaggageRequirement:
+        return BaggageRequirement(
+            personal_item=self.require_personal_item,
+            carry_on=self.require_carry_on,
+            carry_on_weight_kg=self.carry_on_weight_kg,
+            checked_bag=self.require_checked_bag,
+            checked_bag_weight_kg=self.checked_bag_weight_kg,
+        )
+
+    def resolve_rules_path(self) -> Path:
+        if self.baggage_rules_path:
+            return Path(self.baggage_rules_path)
+        return Path(__file__).resolve().parents[2] / "config" / "airline_baggage_rules.yaml"
+
+    def resolve_search_dates(self, reference_today: date | None = None) -> list[tuple[str, str | None]]:
+        """Build bounded list of (outbound_date, return_date) ISO tuples to query."""
+        today = reference_today or date.today()
+        start = date.fromisoformat(self.date_from) if self.date_from else today + timedelta(days=self.lookahead_days_start)
+        end = date.fromisoformat(self.date_to) if self.date_to else today + timedelta(days=self.lookahead_days_end)
+        if end < start:
+            end = start
+
+        allowed_weekdays: set[int] | None = None
+        if self.departure_weekdays.strip():
+            allowed_weekdays = {int(x) for x in _parse_csv(self.departure_weekdays) if x.isdigit()}
+
+        candidates: list[date] = []
+        cursor = start
+        while cursor <= end:
+            if allowed_weekdays is None or cursor.weekday() in allowed_weekdays:
+                candidates.append(cursor)
+            cursor += timedelta(days=1)
+
+        if not candidates:
+            candidates = [start]
+
+        # Evenly sample across the date window when capped by max_dates_per_run
+        if len(candidates) > self.max_dates_per_run:
+            step = (len(candidates) - 1) / max(1, self.max_dates_per_run - 1)
+            indices = sorted({round(i * step) for i in range(self.max_dates_per_run)})
+            candidates = [candidates[idx] for idx in indices]
+
+        pairs: list[tuple[str, str | None]] = []
+        for out_dt in candidates:
+            ret_str = (out_dt + timedelta(days=self.return_stay_days)).isoformat() if self.trip_type == "round_trip" else None
+            pairs.append((out_dt.isoformat(), ret_str))
+        return pairs
