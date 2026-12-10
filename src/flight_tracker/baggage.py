@@ -93,10 +93,10 @@ def _lookup_checked_tier_fee(
     weight_kg: int,
     tiers: list[dict[str, Any]],
     season_tier: str,
-) -> tuple[float, str]:
+) -> tuple[float, str, int]:
     """Select the smallest checked bag weight tier >= requested weight."""
     if not tiers:
-        return 0.0, "No tier table"
+        return 0.0, "No tier table", weight_kg
 
     for tier in tiers:
         max_kg = int(tier["max_kg"])
@@ -106,15 +106,17 @@ def _lookup_checked_tier_fee(
                 base_fee = float(base_23_tier["fees"][season_tier])
                 extra_blocks = max(0, ceil((weight_kg - 23) / 3))
                 extra_fee = extra_blocks * float(tier.get("extra_per_3kg_eur", 15.0))
-                return round(base_fee + extra_fee, 2), f"23kg + {extra_blocks * 3}kg upgrade ({season_tier})"
+                matched_kg = 23 + extra_blocks * 3
+                return round(base_fee + extra_fee, 2), f"23kg + {extra_blocks * 3}kg upgrade ({season_tier})", matched_kg
             fee = float(tier["fees"][season_tier])
-            return fee, f"{max_kg}kg tier ({season_tier})"
+            return fee, f"{max_kg}kg tier ({season_tier})", max_kg
 
     # Exceeds highest tier: return highest tier + excess note
     top = tiers[-1]
+    top_kg = int(top["max_kg"])
     if "fees" in top:
-        return float(top["fees"][season_tier]), f"Max {top['max_kg']}kg tier + excess risk"
-    return 0.0, "Exceeds max tier"
+        return float(top["fees"][season_tier]), f"Max {top_kg}kg tier + excess risk", top_kg
+    return 0.0, "Exceeds max tier", top_kg
 
 
 def _compute_carry_on_component(
@@ -168,38 +170,43 @@ def _compute_checked_component(
     season_tier: str,
     direction_multiplier: int,
     warnings: list[str],
-) -> tuple[float, str, FeeSource]:
+) -> tuple[float, str, FeeSource, int]:
     if not requirement.checked_bag or requirement.checked_bag_weight_kg <= 0:
-        return 0.0, "Not required", "included"
-
-    if offer.api_checked_bag_fee_eur is not None:
-        return round(offer.api_checked_bag_fee_eur, 2), "Live API checked bag fee", "live_api"
+        if offer.included_checked_bags is not None and offer.included_checked_bags >= 1:
+            per_bag = offer.included_checked_weight_kg or (int(entry["included"].get("checked_max_kg", 23)) if entry else 23)
+            return 0.0, "Not required", "included", per_bag * offer.included_checked_bags
+        return 0.0, "Not required", "included", 0
 
     req_kg = requirement.checked_bag_weight_kg
 
+    if offer.api_checked_bag_fee_eur is not None:
+        return round(offer.api_checked_bag_fee_eur, 2), "Live API checked bag fee", "live_api", req_kg
+
     # Explicit inclusion reported by API
     if offer.included_checked_bags is not None and offer.included_checked_bags >= 1:
-        included_kg = offer.included_checked_weight_kg or (
+        per_bag_kg = offer.included_checked_weight_kg or (
             int(entry["included"].get("checked_max_kg", 23)) if entry else 23
         )
-        if req_kg <= included_kg:
-            return 0.0, f"Included ({included_kg}kg)", "included"
+        total_included_kg = per_bag_kg * offer.included_checked_bags
+        if req_kg <= total_included_kg:
+            return 0.0, f"Included ({total_included_kg}kg)", "included", total_included_kg
         if entry:
-            fee_per_dir, note = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
+            fee_per_dir, note, tier_kg = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
             if fee_per_dir > 0:
-                return round(fee_per_dir * direction_multiplier, 2), note, "airline_tariff_rulebook"
-        warnings.append(f"Requested {req_kg}kg exceeds standard {included_kg}kg checked bag limit.")
-        return 0.0, f"Included ({included_kg}kg; overweight warning)", "included"
+                return round(fee_per_dir * direction_multiplier, 2), note, "airline_tariff_rulebook", tier_kg
+        warnings.append(f"Requested {req_kg}kg exceeds standard {total_included_kg}kg checked bag limit.")
+        return 0.0, f"Included ({total_included_kg}kg; overweight warning)", "included", total_included_kg
 
     if entry is None:
         if offer.included_checked_bags == 0 or offer.included_checked_bags is None:
-            return round(45.0 * direction_multiplier, 2), "Estimated checked bag fee", "airline_tariff_rulebook"
-        return 0.0, "Assumed included", "included"
+            return round(45.0 * direction_multiplier, 2), "Estimated checked bag fee", "airline_tariff_rulebook", req_kg
+        return 0.0, "Assumed included", "included", req_kg
 
     # Branded or hybrid carriers (ITA Airways, Neos, Air Cairo)
     brand_is_classic = _is_classic_brand(offer.fare_brand, entry)
     base_included_bags = int(entry["included"].get("checked_bags", 0))
     base_included_kg = int(entry["included"].get("checked_max_kg", 23))
+    total_base_kg = base_included_kg * max(1, base_included_bags)
 
     # Full-service carriers (EgyptAir, Nile Air) or Classic/Relax branded fares
     if offer.included_checked_bags == 0:
@@ -213,23 +220,28 @@ def _compute_checked_component(
     else:
         is_excluded = base_included_bags == 0
 
-    if not is_excluded and req_kg <= base_included_kg:
-        return 0.0, f"Included ({base_included_kg}kg)", "included"
+    if not is_excluded and req_kg <= total_base_kg:
+        return 0.0, f"Included ({total_base_kg}kg)", "included", total_base_kg
 
-    if not is_excluded and req_kg > base_included_kg:
-        fee_per_dir, note = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
+    if not is_excluded and req_kg > total_base_kg:
+        fee_per_dir, note, tier_kg = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
         if fee_per_dir == 0.0 and entry.get("checked_tiers_kg"):
             for t in entry["checked_tiers_kg"]:
                 if req_kg <= int(t["max_kg"]) and t.get("overweight_note"):
                     warnings.append(str(t["overweight_note"]))
-        return round(fee_per_dir * direction_multiplier, 2), f"{note} (x{direction_multiplier})", "airline_tariff_rulebook"
+        return (
+            round(fee_per_dir * direction_multiplier, 2),
+            f"{note} (x{direction_multiplier})",
+            "airline_tariff_rulebook",
+            max(tier_kg, total_base_kg),
+        )
 
     if offer.included_checked_bags == 0 and entry.get("explicit_excluded_checked_fee_eur") is not None:
         fee_per_dir = float(entry["explicit_excluded_checked_fee_eur"])
-        return round(fee_per_dir * direction_multiplier, 2), f"Promo fare bag add-on (x{direction_multiplier})", "airline_tariff_rulebook"
+        return round(fee_per_dir * direction_multiplier, 2), f"Promo fare bag add-on (x{direction_multiplier})", "airline_tariff_rulebook", max(req_kg, 23)
 
-    fee_per_dir, note = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
-    return round(fee_per_dir * direction_multiplier, 2), f"{note} (x{direction_multiplier})", "airline_tariff_rulebook"
+    fee_per_dir, note, tier_kg = _lookup_checked_tier_fee(req_kg, entry.get("checked_tiers_kg", []), season_tier)
+    return round(fee_per_dir * direction_multiplier, 2), f"{note} (x{direction_multiplier})", "airline_tariff_rulebook", tier_kg
 
 
 def normalize_offer(
@@ -254,7 +266,7 @@ def normalize_offer(
     carry_fee, carry_note, carry_src = _compute_carry_on_component(
         offer, requirement, entry, season_tier, direction_multiplier, warnings
     )
-    checked_fee, checked_note, checked_src = _compute_checked_component(
+    checked_fee, checked_note, checked_src, checked_allowance_kg = _compute_checked_component(
         offer, requirement, entry, season_tier, direction_multiplier, warnings
     )
 
@@ -281,6 +293,7 @@ def normalize_offer(
         carry_on_note=carry_note,
         checked_bag_fee_eur=checked_fee,
         checked_bag_note=checked_note,
+        checked_allowance_kg=checked_allowance_kg,
         true_total_eur=true_total,
         fee_source=fee_source,
         season_tier=season_tier,

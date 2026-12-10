@@ -9,7 +9,7 @@ import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from ..models import DealAlert
-from .formatter import format_plain_text
+from .formatter import format_plain_text, get_highlight_badges
 
 
 class NtfyNotifier:
@@ -33,11 +33,13 @@ class NtfyNotifier:
         """Build ntfy JSON payload avoiding non-ASCII HTTP header issues."""
         w = alert.winner
         o = w.offer
+        badges = get_highlight_badges(alert)
+        badge_prefix = f"[{' + '.join(badges)}] " if badges else ""
         payload: dict[str, Any] = {
             "topic": self.topic,
-            "title": f"Flight Deal €{w.true_total_eur:.2f}: {w.canonical_airline_name} ({o.origin} -> {o.destination})",
+            "title": f"{badge_prefix}Flight Deal €{w.true_total_eur:.2f}: {w.canonical_airline_name} ({o.origin} -> {o.destination})",
             "message": format_plain_text(alert),
-            "priority": 4,
+            "priority": 5 if badges else 3,
         }
         if o.booking_url and o.booking_url.startswith("http"):
             payload["click"] = o.booking_url

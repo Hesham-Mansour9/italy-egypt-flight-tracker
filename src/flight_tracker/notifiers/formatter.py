@@ -8,6 +8,22 @@ from ..airports import airport_display_name
 from ..models import DealAlert, NormalizedFlightOffer
 
 
+def get_highlight_badges(alert: DealAlert) -> list[str]:
+    """Return priority highlight badges when Combined True Total < €200 or checked bag > 30 kg."""
+    w = alert.winner
+    badges: list[str] = []
+    is_combo_or_rt = (
+        (w.return_leg is not None)
+        or (w.booking_strategy == "round_trip_same_airline")
+        or (w.offer.trip_type in {"short_stay_combo", "round_trip"})
+    )
+    if is_combo_or_rt and w.true_total_eur < 200.0:
+        badges.append("UNDER €200")
+    if w.breakdown.checked_allowance_kg > 30:
+        badges.append(f"{w.breakdown.checked_allowance_kg}KG CHECKED BAG")
+    return badges
+
+
 def _trigger_badge(alert: DealAlert) -> str:
     parts: list[str] = []
     if "below_target_budget" in alert.trigger_reasons:
@@ -68,7 +84,38 @@ def _savings_lines(alert: DealAlert) -> list[str]:
     return lines
 
 
-def _format_combo_telegram_html(alert: DealAlert) -> str:
+def _render_highlight_header(alert: DealAlert, badges: list[str]) -> list[str]:
+    w = alert.winner
+    o = w.offer
+    badge_text = " + ".join(badges)
+    bag_chip = f"  |  {w.breakdown.checked_allowance_kg}KG BAG" if w.breakdown.checked_allowance_kg else ""
+
+    if w.return_leg is not None:
+        ro = w.return_leg.offer
+        stay_chip = f"  |  {w.stay_days} DAY STAY" if w.stay_days else ""
+        summary_top = f"TOTAL: €{w.true_total_eur:.2f}{stay_chip}{bag_chip}"
+        summary_sub = f"{o.origin} → {o.destination} ({o.airline_name})  +  {ro.origin} → {ro.destination} ({w.return_leg.canonical_airline_name})"
+    elif w.booking_strategy == "round_trip_same_airline":
+        stay_chip = f"  |  {w.stay_days} DAY STAY" if w.stay_days else ""
+        summary_top = f"TOTAL: €{w.true_total_eur:.2f}{stay_chip}{bag_chip}"
+        summary_sub = f"{o.origin} ↔ {o.destination} ({w.canonical_airline_name})"
+    else:
+        summary_top = f"TOTAL: €{w.true_total_eur:.2f}{bag_chip}"
+        summary_sub = f"{o.origin} → {o.destination} ({w.canonical_airline_name})"
+
+    return [
+        "<b>====================================</b>",
+        f"<b>★  SPECIAL DEAL: {html.escape(badge_text)}  ★</b>",
+        "<b>====================================</b>",
+        "",
+        f"<blockquote><b>{html.escape(summary_top)}</b>\n<i>{html.escape(summary_sub)}</i></blockquote>",
+        f"<i>{html.escape(_trigger_badge(alert))}</i>",
+        "",
+        "",
+    ]
+
+
+def _format_combo_telegram_html(alert: DealAlert, badges: list[str]) -> str:
     w = alert.winner
     o = w.offer
     b = w.breakdown
@@ -84,12 +131,18 @@ def _format_combo_telegram_html(alert: DealAlert) -> str:
     out_airline = w.canonical_airline_name if w.return_leg is None else o.airline_name
     out_flights = ", ".join(o.flight_numbers) if o.flight_numbers else o.airline_code
 
-    lines = [
-        f"<b>MILAN ↔ EGYPT TRIP DEAL{html.escape(stay_label)}</b>",
-        f"<i>{html.escape(_trigger_badge(alert))} | {html.escape(strategy_label)}</i>",
-        "",
-        "",
-    ]
+    if badges:
+        lines = _render_highlight_header(alert, badges)
+    else:
+        lines = [
+            f"<b>MILAN ↔ EGYPT TRIP DEAL{html.escape(stay_label)}</b>",
+            f"<i>{html.escape(_trigger_badge(alert))} | {html.escape(strategy_label)}</i>",
+            "",
+            "",
+        ]
+
+    carry_str = "€0.00 (Included)" if b.carry_on_fee_eur == 0 else f"€{b.carry_on_fee_eur:.2f}"
+    checked_str = "€0.00 (Included)" if b.checked_bag_fee_eur == 0 else f"€{b.checked_bag_fee_eur:.2f}"
 
     if w.return_leg is not None:
         ret = w.return_leg
@@ -99,9 +152,6 @@ def _format_combo_telegram_html(alert: DealAlert) -> str:
         out_sub = round(out_base + b.carry_on_fee_eur + b.checked_bag_fee_eur, 2)
         ret_flights = ", ".join(ro.flight_numbers) if ro.flight_numbers else ret.canonical_airline_code
         ret_date, ret_time = _format_schedule(ro.departure_dt, ro.arrival_dt, ro.outbound_date)
-
-        carry_str = "€0.00 (Included)" if b.carry_on_fee_eur == 0 else f"€{b.carry_on_fee_eur:.2f}"
-        checked_str = "€0.00 (Included)" if b.checked_bag_fee_eur == 0 else f"€{b.checked_bag_fee_eur:.2f}"
 
         lines.extend(
             [
@@ -117,14 +167,9 @@ def _format_combo_telegram_html(alert: DealAlert) -> str:
                 f"Route: {html.escape(ro.origin)} ({html.escape(airport_display_name(ro.origin))}) → {html.escape(ro.destination)} ({html.escape(airport_display_name(ro.destination))})",
                 f"Date: {html.escape(ret_date)}  |  {html.escape(ret_time)} ({html.escape(_flight_meta(ret))})",
                 f"Base €{rb.base_fare_eur:.2f} + Extra Bags €0.00 = €{rb.true_total_eur:.2f}",
-                "",
-                "",
-                f"<b>Combined True Total: €{b.true_total_eur:.2f}</b>",
             ]
         )
     else:
-        carry_str = "€0.00 (Included)" if b.carry_on_fee_eur == 0 else f"€{b.carry_on_fee_eur:.2f}"
-        checked_str = "€0.00 (Included)" if b.checked_bag_fee_eur == 0 else f"€{b.checked_bag_fee_eur:.2f}"
         ret_date, ret_time = _format_schedule(
             o.return_departure_dt or o.return_date or "",
             o.return_arrival_dt or o.return_date or "",
@@ -147,45 +192,60 @@ def _format_combo_telegram_html(alert: DealAlert) -> str:
                 f"Outbound Carry-on: {carry_str}",
                 f"Outbound Checked Bag: {checked_str}",
                 "Return Extra Bags: €0.00",
-                "",
-                f"<b>Combined True Total: €{b.true_total_eur:.2f}</b>",
             ]
         )
 
     savings = _savings_lines(alert)
-    if savings:
-        lines.extend(["", "", "<b>Savings</b>"])
-        for s in savings:
-            lines.append(html.escape(s))
+
+    if badges:
+        summary_lines = [f"<b>Combined True Total: €{b.true_total_eur:.2f}</b>"]
+        if savings:
+            summary_lines.append(f"<i>{html.escape(savings[0])}</i>")
+        lines.extend(["", "", f"<blockquote>{'\n'.join(summary_lines)}</blockquote>"])
+        if len(savings) > 1:
+            lines.extend(["", "<b>More Savings</b>", *[html.escape(s) for s in savings[1:]]])
+    else:
+        lines.extend(["", "", f"<b>Combined True Total: €{b.true_total_eur:.2f}</b>"])
+        if savings:
+            lines.extend(["", "", "<b>Savings</b>", *[html.escape(s) for s in savings]])
 
     if w.shorter_stay_alternative:
         lines.extend(["", "", "<b>Shorter Stay Option</b>", html.escape(w.shorter_stay_alternative)])
 
     if b.warnings:
-        lines.extend(["", "", "<b>Baggage Note</b>"])
-        for warn in b.warnings:
-            lines.append(html.escape(warn))
+        lines.extend(["", "", "<b>Baggage Note</b>", *[html.escape(warn) for warn in b.warnings]])
 
-    if w.return_leg is not None:
-        lines.extend(
-            [
-                "",
-                "",
-                f"<a href=\"{html.escape(o.booking_url, quote=True)}\">Outbound Flight</a>  |  "
-                f"<a href=\"{html.escape(w.return_leg.offer.booking_url, quote=True)}\">Return Flight</a>",
-            ]
-        )
+    if badges:
+        if w.return_leg is not None:
+            cta = (
+                f"<b>[ <a href=\"{html.escape(o.booking_url, quote=True)}\">BOOK OUTBOUND</a> ]     "
+                f"[ <a href=\"{html.escape(w.return_leg.offer.booking_url, quote=True)}\">BOOK RETURN</a> ]</b>"
+            )
+        else:
+            cta = f"<b>[ <a href=\"{html.escape(o.booking_url, quote=True)}\">BOOK ROUND-TRIP DEAL</a> ]</b>"
+        lines.extend(["", "", cta, "<b>====================================</b>"])
     else:
-        lines.extend(["", "", f"<a href=\"{html.escape(o.booking_url, quote=True)}\">View Round-Trip Deal</a>"])
+        if w.return_leg is not None:
+            lines.extend(
+                [
+                    "",
+                    "",
+                    f"<a href=\"{html.escape(o.booking_url, quote=True)}\">Outbound Flight</a>  |  "
+                    f"<a href=\"{html.escape(w.return_leg.offer.booking_url, quote=True)}\">Return Flight</a>",
+                ]
+            )
+        else:
+            lines.extend(["", "", f"<a href=\"{html.escape(o.booking_url, quote=True)}\">View Round-Trip Deal</a>"])
 
     return "\n".join(lines)
 
 
 def format_telegram_html(alert: DealAlert) -> str:
     """Render clean, emoji-free, generously spaced Telegram HTML flight deal alert."""
+    badges = get_highlight_badges(alert)
     w = alert.winner
     if w.return_leg is not None or w.booking_strategy == "round_trip_same_airline":
-        return _format_combo_telegram_html(alert)
+        return _format_combo_telegram_html(alert, badges)
 
     o = w.offer
     b = w.breakdown
@@ -198,17 +258,25 @@ def format_telegram_html(alert: DealAlert) -> str:
     carry_line = "Carry-on: €0.00 (Included)" if b.carry_on_fee_eur == 0 else f"Carry-on: €{b.carry_on_fee_eur:.2f}"
     checked_line = "Checked Bag: €0.00 (Included)" if b.checked_bag_fee_eur == 0 else f"Checked Bag: €{b.checked_bag_fee_eur:.2f}"
 
-    lines = [
-        "<b>MILAN → EGYPT FLIGHT DEAL</b>",
-        f"<i>{html.escape(_trigger_badge(alert))}</i>",
-        "",
-        "",
-        f"<b>Airline:</b> {html.escape(w.canonical_airline_name)} ({html.escape(flights_str)})",
-        f"<b>Route:</b> {html.escape(origin_desc)} → {html.escape(dest_desc)}",
-        "",
-        f"<b>Date:</b> {html.escape(travel_date)}",
-        f"<b>Time:</b> {html.escape(travel_time)}  |  {html.escape(flight_meta)}",
-    ]
+    if badges:
+        lines = _render_highlight_header(alert, badges)
+    else:
+        lines = [
+            "<b>MILAN → EGYPT FLIGHT DEAL</b>",
+            f"<i>{html.escape(_trigger_badge(alert))}</i>",
+            "",
+            "",
+        ]
+
+    lines.extend(
+        [
+            f"<b>Airline:</b> {html.escape(w.canonical_airline_name)} ({html.escape(flights_str)})",
+            f"<b>Route:</b> {html.escape(origin_desc)} → {html.escape(dest_desc)}",
+            "",
+            f"<b>Date:</b> {html.escape(travel_date)}",
+            f"<b>Time:</b> {html.escape(travel_time)}  |  {html.escape(flight_meta)}",
+        ]
+    )
 
     if o.trip_type == "round_trip" and o.return_date:
         ret_date, ret_time = _format_schedule(
@@ -218,6 +286,7 @@ def format_telegram_html(alert: DealAlert) -> str:
         )
         lines.append(f"<b>Return:</b> {html.escape(ret_date)}  |  {html.escape(ret_time)}")
 
+    savings = _savings_lines(alert)
     lines.extend(
         [
             "",
@@ -227,32 +296,54 @@ def format_telegram_html(alert: DealAlert) -> str:
             carry_line,
             checked_line,
             "",
-            f"<b>True Total: €{b.true_total_eur:.2f}</b>",
         ]
     )
 
-    savings = _savings_lines(alert)
-    if savings:
-        lines.extend(["", "", "<b>Savings</b>"])
-        for s in savings:
-            lines.append(html.escape(s))
+    if badges:
+        box = [f"<b>True Total: €{b.true_total_eur:.2f}</b>"]
+        if savings:
+            box.append(f"<i>{html.escape(savings[0])}</i>")
+        lines.append(f"<blockquote>{'\n'.join(box)}</blockquote>")
+        if len(savings) > 1:
+            lines.extend(["", "<b>More Savings</b>", *[html.escape(s) for s in savings[1:]]])
+    else:
+        lines.append(f"<b>True Total: €{b.true_total_eur:.2f}</b>")
+        if savings:
+            lines.extend(["", "", "<b>Savings</b>", *[html.escape(s) for s in savings]])
 
     if b.warnings:
-        lines.extend(["", "", "<b>Baggage Note</b>"])
-        for warn in b.warnings:
-            lines.append(html.escape(warn))
+        lines.extend(["", "", "<b>Baggage Note</b>", *[html.escape(warn) for warn in b.warnings]])
 
-    lines.extend(["", "", f"<a href=\"{html.escape(o.booking_url, quote=True)}\">View Flight Deal</a>"])
+    if badges:
+        lines.extend(
+            [
+                "",
+                "",
+                f"<b>[ <a href=\"{html.escape(o.booking_url, quote=True)}\">BOOK FLIGHT DEAL</a> ]</b>",
+                "<b>====================================</b>",
+            ]
+        )
+    else:
+        lines.extend(["", "", f"<a href=\"{html.escape(o.booking_url, quote=True)}\">View Flight Deal</a>"])
+
     return "\n".join(lines)
 
 
 def format_plain_text(alert: DealAlert) -> str:
     """Render clean, emoji-free plain-text alert for ntfy.sh, Email fallback, and logs."""
+    badges = get_highlight_badges(alert)
     w = alert.winner
     o = w.offer
     b = w.breakdown
     flights_str = ", ".join(o.flight_numbers) if o.flight_numbers else w.canonical_airline_code
     travel_date, travel_time = _format_schedule(o.departure_dt, o.arrival_dt, o.outbound_date)
+
+    prefix_lines: list[str] = []
+    if badges:
+        prefix_lines = [
+            f"[ ★ SPECIAL DEAL: {' + '.join(badges)} ★ ]",
+            "",
+        ]
 
     if w.return_leg is not None:
         ret = w.return_leg
@@ -262,9 +353,10 @@ def format_plain_text(alert: DealAlert) -> str:
         out_sub = round(out_base + b.carry_on_fee_eur + b.checked_bag_fee_eur, 2)
         ret_date, ret_time = _format_schedule(ro.departure_dt, ro.arrival_dt, ro.outbound_date)
         stay_str = f" ({w.stay_days} Day Stay)" if w.stay_days else ""
-
         out_flights = ", ".join(o.flight_numbers) if o.flight_numbers else o.airline_code
+
         lines = [
+            *prefix_lines,
             f"MILAN <-> EGYPT TRIP DEAL{stay_str} ({_trigger_badge(alert)} | 2 One-Way Tickets)",
             "",
             "1. Outbound (With Carry-on + Checked Bag)",
@@ -295,6 +387,7 @@ def format_plain_text(alert: DealAlert) -> str:
     header_label = "MILAN <-> EGYPT ROUND-TRIP DEAL" if w.booking_strategy == "round_trip_same_airline" else "MILAN -> EGYPT FLIGHT DEAL"
 
     lines = [
+        *prefix_lines,
         f"{header_label} ({_trigger_badge(alert)})",
         "",
         f"Airline: {w.canonical_airline_name} ({flights_str})",

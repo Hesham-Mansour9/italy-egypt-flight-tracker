@@ -7,8 +7,8 @@ import pytest
 
 from flight_tracker.combo import build_short_stay_offers_by_date
 from flight_tracker.config import Settings
-from flight_tracker.models import RawFlightOffer
-from flight_tracker.notifiers import NotificationDispatcher, format_plain_text, format_telegram_html
+from flight_tracker.models import DealAlert, RawFlightOffer
+from flight_tracker.notifiers import NotificationDispatcher, NtfyNotifier, format_plain_text, format_telegram_html
 from flight_tracker.providers import MockProvider
 from flight_tracker.runner import run_scan
 from flight_tracker.storage import FlightTrackerStorage
@@ -196,11 +196,71 @@ def test_short_stay_combo_end_to_end_and_clean_dual_link_formatting(tmp_path: Pa
     html_msg = format_telegram_html(tg.alerts[0])
     plain_msg = format_plain_text(tg.alerts[0])
 
-    assert "MILAN ↔ EGYPT TRIP DEAL (1 Day Stay)" in html_msg
+    assert "SPECIAL DEAL: UNDER €200" in html_msg
+    assert "1 DAY STAY" in html_msg
     assert "1. Outbound (With Carry-on + Checked Bag)" in html_msg
     assert "2. Return (No Extra Baggage)" in html_msg
     assert "Combined True Total: €" in html_msg
-    assert "Outbound Flight" in html_msg and "Return Flight" in html_msg
+    assert "BOOK OUTBOUND" in html_msg and "BOOK RETURN" in html_msg
     assert "Combined True Total: EUR" in plain_msg
     for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
         assert emoji not in html_msg
+
+
+def test_catchy_highlight_shape_for_under_200_and_heavy_checked_bag() -> None:
+    ntfy = NtfyNotifier("Italy-Egypt-Deals")
+
+    # 1. Under €200 combo -> catchy highlight card + ntfy priority 5
+    s_std = Settings(_env_file=None, origins="MXP,BGY,LIN", destinations="CAI,SPX,ALY", trip_type="short_stay_combo")
+    cheap_out = [_ow("W4", "Wizz Air", "MXP", "SPX", "2027-01-22", "16:40", "21:40", 35.0)]  # +21 +39 = €95
+    cheap_ret = [_ow("W4", "Wizz Air", "SPX", "MXP", "2027-01-29", "22:20", "01:30", 79.0)]  # €79 -> €174 total
+    under200_offer = build_short_stay_offers_by_date(cheap_out, cheap_ret, [], s_std, scan_date=SCAN_DATE)["2027-01-22"][0]
+    under200_alert = DealAlert(
+        deal_key="short_stay:2027-01-22",
+        winner=under200_offer,
+        trigger_reasons=["below_target_budget"],
+    )
+    html_under200 = format_telegram_html(under200_alert)
+    assert "====================================" in html_under200
+    assert "SPECIAL DEAL: UNDER €200" in html_under200
+    assert "<blockquote>" in html_under200
+    assert "[ <a href=" in html_under200
+    payload_under200 = ntfy.build_payload(under200_alert)
+    assert payload_under200["priority"] == 5
+    assert "[UNDER €200]" in payload_under200["title"]
+
+    # 2. >= €200 combo with <=30kg bag (26kg tier, €206) -> standard calm layout, priority 3
+    norm_out = [_ow("U2", "easyJet", "MXP", "SPX", "2027-01-19", "06:35", "11:30", 52.0)]  # +26 +33 = €111
+    norm_ret = [_ow("W4", "Wizz Air", "SPX", "MXP", "2027-01-21", "22:20", "01:30", 95.0)]  # €95 -> €206 total
+    std_offer = build_short_stay_offers_by_date(norm_out, norm_ret, [], s_std, scan_date=SCAN_DATE)["2027-01-19"][0]
+    std_alert = DealAlert(
+        deal_key="short_stay:2027-01-19",
+        winner=std_offer,
+        trigger_reasons=["below_target_budget"],
+    )
+    html_std = format_telegram_html(std_alert)
+    assert "SPECIAL DEAL" not in html_std
+    assert "<blockquote>" not in html_std
+    assert ntfy.build_payload(std_alert)["priority"] == 3
+
+    # 3. > 30 kg checked bag (32 kg tier) at €216 (>= €200) -> triggers catchy highlight card!
+    s_heavy = Settings(
+        _env_file=None,
+        origins="MXP,BGY,LIN",
+        destinations="CAI,SPX,ALY",
+        trip_type="short_stay_combo",
+        checked_bag_weight_kg=32,
+    )
+    heavy_out = [_ow("W4", "Wizz Air", "MXP", "SPX", "2027-01-19", "06:25", "11:15", 50.0)]  # +21 +49(32kg) = €120
+    heavy_ret = [_ow("W4", "Wizz Air", "SPX", "MXP", "2027-01-21", "22:20", "01:30", 96.0)]  # €96 -> €216 total
+    heavy_offer = build_short_stay_offers_by_date(heavy_out, heavy_ret, [], s_heavy, scan_date=SCAN_DATE)["2027-01-19"][0]
+    assert heavy_offer.breakdown.checked_allowance_kg == 32
+    heavy_alert = DealAlert(
+        deal_key="short_stay:2027-01-19",
+        winner=heavy_offer,
+        trigger_reasons=["below_target_budget"],
+    )
+    html_heavy = format_telegram_html(heavy_alert)
+    assert "SPECIAL DEAL: 32KG CHECKED BAG" in html_heavy
+    assert "<blockquote>" in html_heavy
+    assert ntfy.build_payload(heavy_alert)["priority"] == 5

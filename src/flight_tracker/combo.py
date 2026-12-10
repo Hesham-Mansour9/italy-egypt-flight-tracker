@@ -142,6 +142,7 @@ def _combine_two_one_ways(
         carry_on_note=out_b.carry_on_note,
         checked_bag_fee_eur=round(out_b.checked_bag_fee_eur + ret_b.checked_bag_fee_eur, 2),
         checked_bag_note=out_b.checked_bag_note,
+        checked_allowance_kg=out_b.checked_allowance_kg,
         true_total_eur=round(out_b.true_total_eur + ret_b.true_total_eur, 2),
         fee_source=out_b.fee_source,
         season_tier=out_b.season_tier,
