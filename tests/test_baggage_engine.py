@@ -72,7 +72,7 @@ def test_wizz_air_malta_adds_priority_and_26kg_tier_plus_gate_warning() -> None:
     assert w4.breakdown.carry_on_fee_eur == 28.0
     assert w4.breakdown.checked_bag_fee_eur == 54.0
     assert w4.true_total_eur == pytest.approx(120.99)
-    assert any("GATE PENALTY" in w for w in w4.breakdown.warnings)
+    assert any("gate penalty" in w.lower() for w in w4.breakdown.warnings)
 
 
 def test_easyjet_23kg_and_overweight_3kg_increment() -> None:

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     )
 
     # Route & Airports
-    origins: str = "MXP,BGY,LIN,FCO,VCE,NAP,BLQ"
+    origins: str = "MXP,BGY,LIN"
     destinations: str = "CAI,SPX,ALY"
     include_red_sea_hubs: bool = False
     trip_type: TripType = "one_way"

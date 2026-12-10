@@ -35,7 +35,7 @@ class TelegramNotifier:
             "chat_id": self.chat_id,
             "text": html_text,
             "parse_mode": "HTML",
-            "disable_web_page_preview": False,
+            "disable_web_page_preview": True,
         }
         with httpx.Client(timeout=20.0) as client:
             resp = client.post(url, json=payload)

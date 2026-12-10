@@ -38,7 +38,6 @@ class NtfyNotifier:
             "title": f"Flight Deal €{w.true_total_eur:.2f}: {w.canonical_airline_name} ({o.origin} -> {o.destination})",
             "message": format_plain_text(alert),
             "priority": 4,
-            "tags": ["airplane", "money_with_wings"],
         }
         if o.booking_url and o.booking_url.startswith("http"):
             payload["click"] = o.booking_url

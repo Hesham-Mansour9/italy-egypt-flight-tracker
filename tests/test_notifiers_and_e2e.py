@@ -58,16 +58,21 @@ def test_telegram_html_contains_all_required_fields(tmp_path: Path, monkeypatch)
     alert = smtp.sent[0]
     rendered = format_telegram_html(alert)
 
+    assert "MILAN → EGYPT FLIGHT DEAL" in rendered
     assert "Wizz Air" in rendered
     assert "BGY" in rendered and "SPX" in rendered
-    assert "2027-04-15 06:25" in rendered
-    assert "Base Fare: <code>€38.99</code>" in rendered
-    assert "Carry-on Bag: <code>€28.00</code>" in rendered
-    assert "Checked Bag: <code>€54.00</code>" in rendered
-    assert "TRUE TOTAL PRICE: €120.99" in rendered
+    assert "Date:</b> 2027-04-15" in rendered
+    assert "06:25 → 11:15" in rendered
+    assert "Base Fare: €38.99" in rendered
+    assert "Carry-on: €28.00" in rendered
+    assert "Checked Bag: €54.00" in rendered
+    assert "<b>True Total: €120.99</b>" in rendered
     assert "cheaper than" in rendered
-    assert "GATE PENALTY" in rendered
+    assert "gate penalty" in rendered.lower()
     assert "https://wizzair.com" in rendered
+    assert "\n\n\n" in rendered
+    for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
+        assert emoji not in rendered
 
 
 class _StubTelegram:
@@ -134,7 +139,7 @@ def test_ntfy_notifier_payload_and_url_normalization(tmp_path: Path) -> None:
     assert payload["topic"] == "italy-egypt-deals"
     assert "€120.99" in payload["title"]
     assert "BGY -> SPX" in payload["title"]
-    assert "TRUE TOTAL:  EUR 120.99" in payload["message"]
+    assert "True Total: EUR 120.99" in payload["message"]
     assert payload["click"].startswith("https://wizzair.com")
     assert payload["actions"][0]["action"] == "view"
 

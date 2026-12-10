@@ -18,9 +18,9 @@ ITALIAN_ORIGINS: dict[str, str] = {
 
 EGYPTIAN_DESTINATIONS: dict[str, str] = {
     "CAI": "Cairo Intl",
-    "SPX": "Sphinx Intl (Giza/West Cairo)",
-    "ALY": "Alexandria Intl (Borg El Arab)",
-    "HBE": "Alexandria Borg El Arab",
+    "SPX": "Sphinx Intl",
+    "ALY": "Alexandria Intl",
+    "HBE": "Alexandria Intl",
 }
 
 RED_SEA_HUBS: dict[str, str] = {

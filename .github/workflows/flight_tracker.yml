@@ -72,7 +72,7 @@ jobs:
           SMTP_TO_EMAIL: ${{ secrets.SMTP_TO_EMAIL }}
 
           # --- Tunable Repository Variables (with safe defaults) ---
-          ORIGINS: ${{ vars.ORIGINS || 'MXP,BGY,LIN,FCO,VCE,NAP,BLQ' }}
+          ORIGINS: ${{ vars.ORIGINS || 'MXP,BGY,LIN' }}
           DESTINATIONS: ${{ vars.DESTINATIONS || 'CAI,SPX,ALY' }}
           INCLUDE_RED_SEA_HUBS: ${{ vars.INCLUDE_RED_SEA_HUBS || 'false' }}
           TRIP_TYPE: ${{ vars.TRIP_TYPE || 'one_way' }}

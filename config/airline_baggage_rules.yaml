@@ -132,7 +132,7 @@ airlines:
       - max_kg: 32
         fees: { low: 49.0, shoulder: 66.0, peak: 89.0 }
     warnings:
-      - "WIZZ AIR GATE PENALTY: Base fare includes ONLY 1 under-seat bag (40x30x20 cm). Bringing an unbooked cabin trolley or oversized backpack to the gate incurs a €65-€75 penalty fee!"
+      - "Base fare includes 1 under-seat bag only (40x30x20 cm). Pre-book cabin trolley and checked bag online to avoid a €65-€75 gate penalty."
 
   W6:
     alias_of: "W4"
@@ -161,7 +161,7 @@ airlines:
         base_23kg_tier: true
         extra_per_3kg_eur: 15.0
     warnings:
-      - "EASYJET GATE PENALTY: Base fare includes ONLY 1 under-seat bag (45x36x20 cm). Oversized/extra cabin bags at the boarding gate incur a flat €60 (£60) hold fee!"
+      - "Base fare includes 1 under-seat bag only (45x36x20 cm). Pre-book large cabin or hold bags online to avoid a €60 gate fee."
 
   SM:
     canonical_name: "Air Cairo"
