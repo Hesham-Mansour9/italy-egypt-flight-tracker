@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     departure_weekdays: str = ""
     return_stay_days: int = Field(default=7, ge=1, le=90)
     max_stops: int = Field(default=1, ge=0, le=3)
-    max_dates_per_run: int = Field(default=5, ge=1, le=30)
+    max_dates_per_run: int = Field(default=45, ge=1, le=90)
     date_sampling_mode: Literal["rotating", "even"] = "rotating"
     target_airlines_only: bool = True
 
@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     duffel_daily_limit: int = Field(default=40, ge=1)
     duffel_monthly_limit: int = Field(default=1200, ge=1)
 
-    search_cache_ttl_minutes: int = Field(default=25, ge=0)
+    search_cache_ttl_minutes: int = Field(default=8, ge=0)
 
     # Notifications
     telegram_bot_token: str = ""

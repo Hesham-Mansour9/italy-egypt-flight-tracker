@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -139,8 +140,8 @@ def run_scan(
     date_pairs = settings.resolve_search_dates(reference_today=reference_today)
     all_raw: list[RawFlightOffer] = []
 
-    for out_date, ret_date in date_pairs:
-        req = SearchRequest(
+    def _build_req(out_date: str, ret_date: str | None) -> SearchRequest:
+        return SearchRequest(
             origins=settings.origin_list,
             destinations=settings.destination_list,
             outbound_date=out_date,
@@ -149,17 +150,29 @@ def run_scan(
             currency="EUR",
             max_stops=settings.max_stops,
         )
-        try:
-            offers = active_provider.search_flights(req)
-            all_raw.extend(offers)
-        except QuotaExceededError as exc:
-            logger.warning("Stopping further queries on %s: %s", active_provider.name, exc)
-            if (provider_override or settings.provider_mode) == "auto":
-                fallback = DirectGoogleFlightsProvider(quota_guard=quota_guard)
-                if fallback.is_configured():
-                    logger.info("Falling back to free DirectGoogleFlightsProvider for %s", out_date)
-                    all_raw.extend(fallback.search_flights(req))
-            break
+
+    if active_provider.name == "google_flights_direct" and len(date_pairs) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(date_pairs))) as pool:
+            futures = [
+                pool.submit(active_provider.search_flights, _build_req(out_date, ret_date))
+                for out_date, ret_date in date_pairs
+            ]
+            for fut in as_completed(futures):
+                all_raw.extend(fut.result())
+    else:
+        for out_date, ret_date in date_pairs:
+            req = _build_req(out_date, ret_date)
+            try:
+                offers = active_provider.search_flights(req)
+                all_raw.extend(offers)
+            except QuotaExceededError as exc:
+                logger.warning("Stopping further queries on %s: %s", active_provider.name, exc)
+                if (provider_override or settings.provider_mode) == "auto":
+                    fallback = DirectGoogleFlightsProvider(quota_guard=quota_guard)
+                    if fallback.is_configured():
+                        logger.info("Falling back to free DirectGoogleFlightsProvider for %s", out_date)
+                        all_raw.extend(fallback.search_flights(req))
+                break
 
     grouped_raw: dict[str, list[RawFlightOffer]] = defaultdict(list)
     for raw in all_raw:

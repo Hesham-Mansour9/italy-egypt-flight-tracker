@@ -108,21 +108,29 @@ def test_budget_alert_deduplication_and_staircase_drop_triggers(tmp_path: Path) 
 
 
 def test_rolling_date_window_starts_next_day_and_rotates_full_coverage() -> None:
+    # Default scans all 45 days (+1..+45) in a single run
     settings = Settings(_env_file=None)
     assert settings.lookahead_days_start == 1
     assert settings.lookahead_days_end == 45
+    assert settings.max_dates_per_run == 45
 
     ref_today = date(2026, 12, 10)
-    slot0 = settings.resolve_search_dates(reference_today=ref_today, rotation_slot=0)
+    full_run = settings.resolve_search_dates(reference_today=ref_today)
+    assert len(full_run) == 45
+    assert full_run[0][0] == "2026-12-11"   # Starts tomorrow (next day)
+    assert full_run[-1][0] == "2027-01-24"
+
+    # When capped (e.g. max_dates_per_run=5), rotating mode still covers all 45 days across 9 slots
+    capped = Settings(_env_file=None, max_dates_per_run=5)
+    slot0 = capped.resolve_search_dates(reference_today=ref_today, rotation_slot=0)
     assert len(slot0) == 5
-    assert slot0[0][0] == "2026-12-11"  # Starts tomorrow (next day)
+    assert slot0[0][0] == "2026-12-11"
 
     all_covered: set[str] = set()
     for slot in range(9):
-        pairs = settings.resolve_search_dates(reference_today=ref_today, rotation_slot=slot)
+        pairs = capped.resolve_search_dates(reference_today=ref_today, rotation_slot=slot)
         all_covered.update(d for d, _ in pairs)
 
-    # Across 9 consecutive 10-min runs, all 45 days (+1..+45) are covered
     assert len(all_covered) == 45
     assert min(all_covered) == "2026-12-11"
     assert max(all_covered) == "2027-01-24"

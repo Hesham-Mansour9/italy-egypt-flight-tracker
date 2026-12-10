@@ -30,7 +30,7 @@ concurrency:
 jobs:
   track-flights:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -80,7 +80,8 @@ jobs:
           DATE_TO: ${{ vars.DATE_TO || '' }}
           LOOKAHEAD_DAYS_START: ${{ vars.LOOKAHEAD_DAYS_START || '1' }}
           LOOKAHEAD_DAYS_END: ${{ vars.LOOKAHEAD_DAYS_END || '45' }}
-          MAX_DATES_PER_RUN: ${{ vars.MAX_DATES_PER_RUN || '5' }}
+          MAX_DATES_PER_RUN: ${{ vars.MAX_DATES_PER_RUN || '45' }}
+          SEARCH_CACHE_TTL_MINUTES: ${{ vars.SEARCH_CACHE_TTL_MINUTES || '8' }}
           REQUIRE_PERSONAL_ITEM: ${{ vars.REQUIRE_PERSONAL_ITEM || 'true' }}
           REQUIRE_CARRY_ON: ${{ vars.REQUIRE_CARRY_ON || 'true' }}
           CARRY_ON_WEIGHT_KG: ${{ vars.CARRY_ON_WEIGHT_KG || '10' }}

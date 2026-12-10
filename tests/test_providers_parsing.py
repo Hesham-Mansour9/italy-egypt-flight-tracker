@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from flight_tracker.airports import canonical_airport, normalize_airport_for_provider
 from flight_tracker.providers.base import SearchRequest
-from flight_tracker.providers.direct_gf_provider import parse_fast_flights_results
+from flight_tracker.providers.direct_gf_provider import _build_multi_origin_tfs, parse_fast_flights_results
 from flight_tracker.providers.duffel_provider import parse_duffel_response
 from flight_tracker.providers.serpapi_provider import parse_serpapi_response
 
@@ -136,3 +136,29 @@ def test_parse_fast_flights_v3_results() -> None:
     assert offers[0].airline_code == "W4"
     assert offers[0].departure_dt == "2027-04-15 06:25"
     assert offers[0].base_fare_eur == 41.0
+
+
+def test_build_multi_origin_tfs_one_way_and_round_trip() -> None:
+    import base64
+    from fast_flights.pb import flights_pb2
+
+    ow_req = SearchRequest(origins=["MXP", "BGY", "FCO"], destinations=["CAI"], outbound_date="2027-01-22")
+    ow_tfs = _build_multi_origin_tfs(["MXP", "BGY", "FCO"], "CAI", ow_req)
+    info = flights_pb2.Info()
+    info.ParseFromString(base64.b64decode(ow_tfs))
+    assert len(info.data) == 1
+    assert info.data[0].date == "2027-01-22"
+
+    rt_req = SearchRequest(
+        origins=["MXP", "BGY"],
+        destinations=["SPX"],
+        outbound_date="2027-01-22",
+        return_date="2027-01-29",
+        trip_type="round_trip",
+    )
+    rt_tfs = _build_multi_origin_tfs(["MXP", "BGY"], "SPX", rt_req)
+    rt_info = flights_pb2.Info()
+    rt_info.ParseFromString(base64.b64decode(rt_tfs))
+    assert len(rt_info.data) == 2
+    assert rt_info.data[0].date == "2027-01-22"
+    assert rt_info.data[1].date == "2027-01-29"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
@@ -37,10 +39,19 @@ class TelegramNotifier:
         }
         with httpx.Client(timeout=20.0) as client:
             resp = client.post(url, json=payload)
-            if resp.status_code >= 500 or resp.status_code == 429:
+            if resp.status_code == 429:
+                retry_after = 3
+                try:
+                    retry_after = int(resp.json().get("parameters", {}).get("retry_after", 3))
+                except Exception:
+                    pass
+                time.sleep(min(max(1, retry_after), 15))
+                resp.raise_for_status()
+            if resp.status_code >= 500:
                 resp.raise_for_status()
             if resp.status_code >= 400:
                 raise RuntimeError(f"Telegram API error {resp.status_code}: {resp.text}")
+            time.sleep(0.35)
             return resp.json()
 
     def send_alert(self, alert: DealAlert) -> dict:
