@@ -10,7 +10,7 @@ from datetime import date
 from .config import Settings
 from .deals import build_alert_fingerprint, build_deal_key, evaluate_deals_for_key, rank_and_filter_offers
 from .models import DealEvaluation, RawFlightOffer
-from .notifiers import NotificationDispatcher, SmtpEmailNotifier, TelegramNotifier
+from .notifiers import NotificationDispatcher, NtfyNotifier, SmtpEmailNotifier, TelegramNotifier
 from .providers import (
     DirectGoogleFlightsProvider,
     DuffelProvider,
@@ -50,8 +50,9 @@ def build_quota_guard(settings: Settings, storage: FlightTrackerStorage) -> Quot
 
 
 def build_dispatcher(settings: Settings) -> NotificationDispatcher:
-    """Create Telegram + SMTP fallback dispatcher from settings."""
+    """Create Telegram + ntfy.sh + SMTP fallback dispatcher from settings."""
     tg = TelegramNotifier(settings.telegram_bot_token, settings.telegram_chat_id)
+    ntfy = NtfyNotifier(settings.ntfy_topic, base_url=settings.ntfy_base_url)
     smtp = SmtpEmailNotifier(
         host=settings.smtp_host,
         port=settings.smtp_port,
@@ -60,7 +61,7 @@ def build_dispatcher(settings: Settings) -> NotificationDispatcher:
         from_email=settings.smtp_from_email,
         to_email=settings.smtp_to_email,
     )
-    return NotificationDispatcher(tg, smtp, always_send_email=settings.always_send_email)
+    return NotificationDispatcher(tg, smtp, ntfy=ntfy, always_send_email=settings.always_send_email)
 
 
 def resolve_provider(

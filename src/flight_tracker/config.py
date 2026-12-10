@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     # Notifications
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    ntfy_topic: str = ""
+    ntfy_base_url: str = "https://ntfy.sh"
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
     smtp_username: str = ""

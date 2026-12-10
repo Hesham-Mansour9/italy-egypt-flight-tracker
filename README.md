@@ -112,6 +112,7 @@ python -m flight_tracker.cli quota
 3. Under **Secrets**, add:
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHAT_ID`
+   - `NTFY_TOPIC` *(optional ntfy.sh push notification topic alongside Telegram)*
    - `SERPAPI_API_KEY` *(optional if using `google_flights_direct`)*
    - `DUFFEL_ACCESS_TOKEN` *(optional)*
    - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_TO_EMAIL` *(optional email fallback)*

@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from flight_tracker.config import Settings
-from flight_tracker.notifiers import NotificationDispatcher, format_telegram_html
+from flight_tracker.notifiers import NotificationDispatcher, NtfyNotifier, format_telegram_html
 from flight_tracker.providers import MockProvider
 from flight_tracker.runner import run_scan
 from flight_tracker.storage import FlightTrackerStorage
@@ -29,7 +29,8 @@ class _StubEmail:
         self.sent.append(alert)
 
 
-def test_telegram_html_contains_all_required_fields(tmp_path: Path) -> None:
+def test_telegram_html_contains_all_required_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("NTFY_TOPIC", raising=False)
     db = tmp_path / "e2e.db"
     settings = Settings(
         db_path=str(db),
@@ -67,3 +68,79 @@ def test_telegram_html_contains_all_required_fields(tmp_path: Path) -> None:
     assert "cheaper than" in rendered
     assert "GATE PENALTY" in rendered
     assert "https://wizzair.com" in rendered
+
+
+class _StubTelegram:
+    def __init__(self) -> None:
+        self.sent = []
+
+    def is_configured(self) -> bool:
+        return True
+
+    def send_alert(self, alert) -> None:
+        self.sent.append(alert)
+
+
+class _StubNtfy:
+    def __init__(self) -> None:
+        self.sent = []
+
+    def is_configured(self) -> bool:
+        return True
+
+    def send_alert(self, alert) -> None:
+        self.sent.append(alert)
+
+
+def test_ntfy_notifier_payload_and_url_normalization(tmp_path: Path) -> None:
+    plain_topic = NtfyNotifier("italy-egypt-deals")
+    assert plain_topic.is_configured() is True
+    assert plain_topic.base_url == "https://ntfy.sh"
+    assert plain_topic.topic == "italy-egypt-deals"
+
+    full_url = NtfyNotifier("https://ntfy.example.com/my-topic/")
+    assert full_url.base_url == "https://ntfy.example.com"
+    assert full_url.topic == "my-topic"
+
+    db = tmp_path / "ntfy.db"
+    settings = Settings(
+        db_path=str(db),
+        date_from="2027-04-15",
+        date_to="2027-04-15",
+        max_dates_per_run=1,
+        target_budget_eur=130.0,
+        provider_mode="mock",
+    )
+    tg = _StubTelegram()
+    ntfy = _StubNtfy()
+    smtp = _StubEmail()
+    dispatcher = NotificationDispatcher(telegram=tg, email=smtp, ntfy=ntfy)  # type: ignore[arg-type]
+
+    summary = run_scan(
+        settings=settings,
+        storage=FlightTrackerStorage(db),
+        provider=MockProvider(),
+        dispatcher=dispatcher,
+        dry_run=False,
+        reference_today=date(2026, 12, 10),
+    )
+
+    assert summary.alerts_sent == [("one_way:2027-04-15", ["telegram", "ntfy"])]
+    assert len(tg.sent) == 1
+    assert len(ntfy.sent) == 1
+    assert len(smtp.sent) == 0
+
+    payload = plain_topic.build_payload(ntfy.sent[0])
+    assert payload["topic"] == "italy-egypt-deals"
+    assert "€120.99" in payload["title"]
+    assert "BGY -> SPX" in payload["title"]
+    assert "TRUE TOTAL:  EUR 120.99" in payload["message"]
+    assert payload["click"].startswith("https://wizzair.com")
+    assert payload["actions"][0]["action"] == "view"
+
+
+def test_dispatcher_reads_ntfy_topic_from_env_when_omitted(monkeypatch) -> None:
+    monkeypatch.setenv("NTFY_TOPIC", "env-flight-topic")
+    dispatcher = NotificationDispatcher(telegram=_StubTelegram(), email=_StubEmail())  # type: ignore[arg-type]
+    assert dispatcher.ntfy.is_configured() is True
+    assert dispatcher.ntfy.topic == "env-flight-topic"
