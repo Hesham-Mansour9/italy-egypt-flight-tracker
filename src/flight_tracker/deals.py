@@ -34,9 +34,15 @@ def build_deal_key(
 def build_alert_fingerprint(deal_key: str, winner: NormalizedFlightOffer) -> str:
     """Fingerprint identifying an identical deal price to prevent duplicate spam."""
     flight_sig = ",".join(winner.offer.flight_numbers) or winner.canonical_airline_code
+    ret_sig = ""
+    if winner.return_leg is not None:
+        r = winner.return_leg.offer
+        ret_sig = f"|{winner.return_leg.canonical_airline_code}|{r.origin}-{r.destination}|{r.outbound_date}"
+    elif winner.offer.return_date:
+        ret_sig = f"|rt|{winner.offer.return_date}"
     payload = (
         f"{deal_key}|{winner.canonical_airline_code}|{winner.offer.origin}|"
-        f"{winner.offer.destination}|{flight_sig}|{winner.true_total_eur:.2f}"
+        f"{winner.offer.destination}|{flight_sig}|{winner.true_total_eur:.2f}{ret_sig}"
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
@@ -56,7 +62,13 @@ def rank_and_filter_offers(
     for raw in raw_offers:
         if raw.stops > settings.max_stops:
             continue
-        item = normalize_offer(raw, req, rules_path, scan_date=scan_date)
+        item = normalize_offer(
+            raw,
+            req,
+            rules_path,
+            scan_date=scan_date,
+            include_return_bags=settings.return_extra_baggage,
+        )
         if allowed_origins and item.offer.origin not in allowed_origins:
             continue
         if allowed_dests and item.offer.destination not in allowed_dests:

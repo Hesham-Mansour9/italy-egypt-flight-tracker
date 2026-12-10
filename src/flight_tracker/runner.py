@@ -6,8 +6,9 @@ import logging
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
+from .combo import build_short_stay_offers_by_date
 from .config import Settings
 from .deals import build_alert_fingerprint, build_deal_key, evaluate_deals_for_key, rank_and_filter_offers
 from .models import DealEvaluation, RawFlightOffer
@@ -138,7 +139,123 @@ def run_scan(
     active_dispatcher = dispatcher or build_dispatcher(settings)
 
     date_pairs = settings.resolve_search_dates(reference_today=reference_today)
-    all_raw: list[RawFlightOffer] = []
+    def _run_batch(requests: list[SearchRequest]) -> list[RawFlightOffer]:
+        collected: list[RawFlightOffer] = []
+        if active_provider.name == "google_flights_direct" and len(requests) > 1:
+            with ThreadPoolExecutor(max_workers=min(6, len(requests))) as pool:
+                futures = [pool.submit(active_provider.search_flights, r) for r in requests]
+                for fut in as_completed(futures):
+                    collected.extend(fut.result())
+            return collected
+
+        for r in requests:
+            try:
+                collected.extend(active_provider.search_flights(r))
+            except QuotaExceededError as exc:
+                logger.warning("Stopping further queries on %s: %s", active_provider.name, exc)
+                if (provider_override or settings.provider_mode) == "auto":
+                    fallback = DirectGoogleFlightsProvider(quota_guard=quota_guard)
+                    if fallback.is_configured():
+                        logger.info("Falling back to free DirectGoogleFlightsProvider for %s", r.outbound_date)
+                        collected.extend(fallback.search_flights(r))
+                break
+        return collected
+
+    if settings.trip_type == "short_stay_combo":
+        outbound_dates = [out_d for out_d, _ in date_pairs]
+        return_dates = sorted(
+            {
+                (date.fromisoformat(out_d) + timedelta(days=stay)).isoformat()
+                for out_d in outbound_dates
+                for stay in range(settings.min_stay_days, settings.max_stay_days + 1)
+            }
+        )
+        out_requests = [
+            SearchRequest(
+                origins=settings.origin_list,
+                destinations=settings.destination_list,
+                outbound_date=out_d,
+                trip_type="one_way",
+                currency="EUR",
+                max_stops=settings.max_stops,
+            )
+            for out_d in outbound_dates
+        ]
+        ret_requests = [
+            SearchRequest(
+                origins=settings.destination_list,
+                destinations=settings.origin_list,
+                outbound_date=ret_d,
+                trip_type="one_way",
+                currency="EUR",
+                max_stops=settings.max_stops,
+            )
+            for ret_d in return_dates
+        ]
+        rt_requests: list[SearchRequest] = []
+        if settings.include_same_airline_round_trips and active_provider.name in {"google_flights_direct", "mock"}:
+            rt_stays = sorted({s for s in (1, 3, 7) if settings.min_stay_days <= s <= settings.max_stay_days})
+            if not rt_stays:
+                rt_stays = [settings.min_stay_days]
+            rt_dests = ["CAI"] if "CAI" in settings.destination_list else settings.destination_list
+            rt_requests = [
+                SearchRequest(
+                    origins=settings.origin_list,
+                    destinations=rt_dests,
+                    outbound_date=out_d,
+                    return_date=(date.fromisoformat(out_d) + timedelta(days=stay)).isoformat(),
+                    trip_type="round_trip",
+                    currency="EUR",
+                    max_stops=settings.max_stops,
+                )
+                for out_d in outbound_dates
+                for stay in rt_stays
+            ]
+
+        outbound_raw = _run_batch(out_requests)
+        return_raw = _run_batch(ret_requests)
+        round_trip_raw = _run_batch(rt_requests) if rt_requests else []
+        all_raw = [*outbound_raw, *return_raw, *round_trip_raw]
+
+        ranked_by_date = build_short_stay_offers_by_date(
+            outbound_raw=outbound_raw,
+            return_raw=return_raw,
+            round_trip_raw=round_trip_raw,
+            settings=settings,
+            scan_date=reference_today,
+        )
+        evaluations: list[DealEvaluation] = []
+        alerts_sent: list[tuple[str, list[str]]] = []
+        for out_d in sorted(ranked_by_date):
+            deal_key = f"short_stay:{out_d}"
+            evaluation = evaluate_deals_for_key(
+                deal_key=deal_key,
+                ranked_offers=ranked_by_date[out_d],
+                settings=settings,
+                storage=store,
+                dry_run=dry_run,
+            )
+            evaluations.append(evaluation)
+            if evaluation.alert is not None:
+                channels = active_dispatcher.dispatch(evaluation.alert, dry_run=dry_run)
+                alerts_sent.append((deal_key, channels))
+                if not dry_run and channels:
+                    fp = build_alert_fingerprint(deal_key, evaluation.alert.winner)
+                    store.record_sent_alert(
+                        fingerprint=fp,
+                        deal_key=deal_key,
+                        true_total_eur=evaluation.alert.winner.true_total_eur,
+                        trigger_reason=",".join(evaluation.alert.trigger_reasons),
+                        channel=",".join(channels),
+                    )
+        return ScanSummary(
+            provider_used=active_provider.name,
+            dates_scanned=date_pairs,
+            raw_offer_count=len(all_raw),
+            evaluations=evaluations,
+            alerts_sent=alerts_sent,
+            quota_usage=quota_guard.get_usage_summary(),
+        )
 
     def _build_req(out_date: str, ret_date: str | None) -> SearchRequest:
         return SearchRequest(
@@ -151,28 +268,7 @@ def run_scan(
             max_stops=settings.max_stops,
         )
 
-    if active_provider.name == "google_flights_direct" and len(date_pairs) > 1:
-        with ThreadPoolExecutor(max_workers=min(4, len(date_pairs))) as pool:
-            futures = [
-                pool.submit(active_provider.search_flights, _build_req(out_date, ret_date))
-                for out_date, ret_date in date_pairs
-            ]
-            for fut in as_completed(futures):
-                all_raw.extend(fut.result())
-    else:
-        for out_date, ret_date in date_pairs:
-            req = _build_req(out_date, ret_date)
-            try:
-                offers = active_provider.search_flights(req)
-                all_raw.extend(offers)
-            except QuotaExceededError as exc:
-                logger.warning("Stopping further queries on %s: %s", active_provider.name, exc)
-                if (provider_override or settings.provider_mode) == "auto":
-                    fallback = DirectGoogleFlightsProvider(quota_guard=quota_guard)
-                    if fallback.is_configured():
-                        logger.info("Falling back to free DirectGoogleFlightsProvider for %s", out_date)
-                        all_raw.extend(fallback.search_flights(req))
-                break
+    all_raw = _run_batch([_build_req(out_date, ret_date) for out_date, ret_date in date_pairs])
 
     grouped_raw: dict[str, list[RawFlightOffer]] = defaultdict(list)
     for raw in all_raw:

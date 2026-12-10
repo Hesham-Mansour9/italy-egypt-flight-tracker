@@ -8,7 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from ..airports import canonical_airport, normalize_airport_for_provider
+from ..airports import EGYPTIAN_DESTINATIONS, RED_SEA_HUBS, canonical_airport, normalize_airport_for_provider
 from ..models import RawFlightOffer
 from ..quota_guard import QuotaGuard
 from .base import FlightProvider, SearchRequest
@@ -17,6 +17,7 @@ from .serpapi_provider import _extract_airline_code
 logger = logging.getLogger(__name__)
 
 GOOGLE_FLIGHTS_URL = "https://www.google.com/travel/flights"
+EGYPT_AIRPORT_CODES = set(EGYPTIAN_DESTINATIONS) | set(RED_SEA_HUBS)
 
 
 def _encode_varint(value: int) -> bytes:
@@ -87,6 +88,67 @@ def _build_multi_origin_tfs(origins: list[str], dest: str, request: SearchReques
             for orig in origins[1:]
         )
         return_fd = info.data[1].SerializeToString() + extra_return_dest_bytes
+        repeated_fds += _wrap_field(3, return_fd)
+
+    tail_info = flights_pb2.Info(
+        seat=info.seat,
+        trip=info.trip,
+        passengers=info.passengers,
+        max_price=info.max_price if info.HasField("max_price") else None,
+    ).SerializeToString()
+
+    return base64.b64encode(repeated_fds + tail_info).decode("utf-8")
+
+
+def _build_single_origin_multi_dest_tfs(origin: str, dests: list[str], request: SearchRequest) -> str:
+    """Build a Google Flights `tfs` Protobuf token batching 1 origin to multiple destinations."""
+    from fast_flights import FlightQuery, Passengers, create_query
+    from fast_flights.pb import flights_pb2
+
+    legs = [
+        FlightQuery(
+            date=request.outbound_date,
+            from_airport=origin,
+            to_airport=dests[0],
+            max_stops=request.max_stops,
+        )
+    ]
+    if request.trip_type == "round_trip" and request.return_date:
+        legs.append(
+            FlightQuery(
+                date=request.return_date,
+                from_airport=dests[0],
+                to_airport=origin,
+                max_stops=request.max_stops,
+            )
+        )
+
+    query = create_query(
+        flights=legs,
+        trip="round-trip" if request.trip_type == "round_trip" else "one-way",
+        seat="economy",
+        passengers=Passengers(adults=request.adults),
+        currency=request.currency,
+        max_stops=request.max_stops,
+    )
+
+    if len(dests) <= 1:
+        return query.to_str()
+
+    info = query.pb()
+    extra_dest_bytes = b"".join(
+        _wrap_field(14, flights_pb2.Airport(airport=d).SerializeToString())
+        for d in dests[1:]
+    )
+    outbound_fd = info.data[0].SerializeToString() + extra_dest_bytes
+    repeated_fds = _wrap_field(3, outbound_fd)
+
+    if len(info.data) > 1:
+        extra_return_orig_bytes = b"".join(
+            _wrap_field(13, flights_pb2.Airport(airport=d).SerializeToString())
+            for d in dests[1:]
+        )
+        return_fd = info.data[1].SerializeToString() + extra_return_orig_bytes
         repeated_fds += _wrap_field(3, return_fd)
 
     tail_info = flights_pb2.Info(
@@ -201,21 +263,22 @@ class DirectGoogleFlightsProvider(FlightProvider):
             return False
         return True
 
-    def _fetch_multi_origins_to_dest(
+    def _fetch_tfs_batch(
         self,
         origins: list[str],
-        dest: str,
+        dests: list[str],
         request: SearchRequest,
+        reverse_batch: bool = False,
     ) -> list[RawFlightOffer]:
         from fast_flights import FlightsNotFound
         from fast_flights.parser import parse
 
         norm_origins = list(dict.fromkeys(normalize_airport_for_provider(o, "google_flights") for o in origins))
-        norm_d = normalize_airport_for_provider(dest, "google_flights")
+        norm_dests = list(dict.fromkeys(normalize_airport_for_provider(d, "google_flights") for d in dests))
         cache_params = {
-            "v": 2,
+            "v": 3,
             "origins": norm_origins,
-            "dest": norm_d,
+            "dests": norm_dests,
             "outbound_date": request.outbound_date,
             "return_date": request.return_date,
             "trip_type": request.trip_type,
@@ -229,10 +292,13 @@ class DirectGoogleFlightsProvider(FlightProvider):
                 return [RawFlightOffer(**item) for item in cached]
 
         allowed_origins = {canonical_airport(o) for o in request.origins}
-        canonical_dest = canonical_airport(norm_d)
+        allowed_dests = {canonical_airport(d) for d in request.destinations}
 
         try:
-            tfs = _build_multi_origin_tfs(norm_origins, norm_d, request)
+            if reverse_batch:
+                tfs = _build_single_origin_multi_dest_tfs(norm_origins[0], norm_dests, request)
+            else:
+                tfs = _build_multi_origin_tfs(norm_origins, norm_dests[0], request)
             res = self._get_client().get(
                 GOOGLE_FLIGHTS_URL,
                 params={"tfs": tfs, "hl": "", "curr": request.currency},
@@ -240,14 +306,14 @@ class DirectGoogleFlightsProvider(FlightProvider):
             result = parse(res.text)
             parsed = [
                 offer
-                for offer in parse_fast_flights_results(result, norm_origins[0], norm_d, request)
-                if offer.origin in allowed_origins and offer.destination == canonical_dest
+                for offer in parse_fast_flights_results(result, norm_origins[0], norm_dests[0], request)
+                if offer.origin in allowed_origins and offer.destination in allowed_dests
             ]
         except (FlightsNotFound, TypeError, IndexError, AttributeError) as exc:
             logger.debug(
                 "No direct Google Flights results for %s->%s (%s): %s",
                 ",".join(norm_origins),
-                norm_d,
+                ",".join(norm_dests),
                 request.outbound_date,
                 exc,
             )
@@ -256,7 +322,7 @@ class DirectGoogleFlightsProvider(FlightProvider):
             logger.warning(
                 "Direct Google Flights query failed for %s->%s (%s): %s",
                 ",".join(norm_origins),
-                norm_d,
+                ",".join(norm_dests),
                 request.outbound_date,
                 exc,
             )
@@ -280,13 +346,19 @@ class DirectGoogleFlightsProvider(FlightProvider):
         if not norm_origins or not dests:
             return []
 
-        origin_chunks = [norm_origins[i : i + 7] for i in range(0, len(norm_origins), 7)]
-        tasks = [(chunk, dest) for chunk in origin_chunks for dest in dests]
+        is_return_direction = bool(norm_origins) and set(norm_origins).issubset(EGYPT_AIRPORT_CODES)
+        if is_return_direction:
+            dest_chunks = [dests[i : i + 7] for i in range(0, len(dests), 7)]
+            tasks = [([orig], d_chunk, True) for orig in norm_origins for d_chunk in dest_chunks]
+        else:
+            origin_chunks = [norm_origins[i : i + 7] for i in range(0, len(norm_origins), 7)]
+            tasks = [(o_chunk, [dest], False) for o_chunk in origin_chunks for dest in dests]
+
         offers: list[RawFlightOffer] = []
         with ThreadPoolExecutor(max_workers=min(self.max_workers, len(tasks))) as pool:
             futures = [
-                pool.submit(self._fetch_multi_origins_to_dest, chunk, dest, request)
-                for chunk, dest in tasks
+                pool.submit(self._fetch_tfs_batch, o_list, d_list, request, rev)
+                for o_list, d_list, rev in tasks
             ]
             for fut in as_completed(futures):
                 offers.extend(fut.result())

@@ -75,19 +75,22 @@ jobs:
           ORIGINS: ${{ vars.ORIGINS || 'MXP,BGY,LIN' }}
           DESTINATIONS: ${{ vars.DESTINATIONS || 'CAI,SPX,ALY' }}
           INCLUDE_RED_SEA_HUBS: ${{ vars.INCLUDE_RED_SEA_HUBS || 'false' }}
-          TRIP_TYPE: ${{ vars.TRIP_TYPE || 'one_way' }}
+          TRIP_TYPE: ${{ vars.TRIP_TYPE || 'short_stay_combo' }}
           DATE_FROM: ${{ vars.DATE_FROM || '' }}
           DATE_TO: ${{ vars.DATE_TO || '' }}
           LOOKAHEAD_DAYS_START: ${{ vars.LOOKAHEAD_DAYS_START || '1' }}
           LOOKAHEAD_DAYS_END: ${{ vars.LOOKAHEAD_DAYS_END || '45' }}
           MAX_DATES_PER_RUN: ${{ vars.MAX_DATES_PER_RUN || '45' }}
+          MIN_STAY_DAYS: ${{ vars.MIN_STAY_DAYS || '1' }}
+          MAX_STAY_DAYS: ${{ vars.MAX_STAY_DAYS || '7' }}
           SEARCH_CACHE_TTL_MINUTES: ${{ vars.SEARCH_CACHE_TTL_MINUTES || '8' }}
           REQUIRE_PERSONAL_ITEM: ${{ vars.REQUIRE_PERSONAL_ITEM || 'true' }}
           REQUIRE_CARRY_ON: ${{ vars.REQUIRE_CARRY_ON || 'true' }}
           CARRY_ON_WEIGHT_KG: ${{ vars.CARRY_ON_WEIGHT_KG || '10' }}
           REQUIRE_CHECKED_BAG: ${{ vars.REQUIRE_CHECKED_BAG || 'true' }}
           CHECKED_BAG_WEIGHT_KG: ${{ vars.CHECKED_BAG_WEIGHT_KG || '23' }}
-          TARGET_BUDGET_EUR: ${{ vars.TARGET_BUDGET_EUR || '130.0' }}
+          RETURN_EXTRA_BAGGAGE: ${{ vars.RETURN_EXTRA_BAGGAGE || 'false' }}
+          TARGET_BUDGET_EUR: ${{ vars.TARGET_BUDGET_EUR || '230.0' }}
           MIN_PRICE_DROP_EUR: ${{ vars.MIN_PRICE_DROP_EUR || '10.0' }}
           ALERT_COOLDOWN_HOURS: ${{ vars.ALERT_COOLDOWN_HOURS || '12' }}
           PROVIDER_MODE: ${{ inputs.provider_mode || vars.PROVIDER_MODE || 'auto' }}

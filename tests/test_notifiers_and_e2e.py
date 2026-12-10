@@ -33,7 +33,9 @@ def test_telegram_html_contains_all_required_fields(tmp_path: Path, monkeypatch)
     monkeypatch.delenv("NTFY_TOPIC", raising=False)
     db = tmp_path / "e2e.db"
     settings = Settings(
+        _env_file=None,
         db_path=str(db),
+        trip_type="one_way",
         date_from="2027-04-15",
         date_to="2027-04-15",
         max_dates_per_run=1,
@@ -109,7 +111,9 @@ def test_ntfy_notifier_payload_and_url_normalization(tmp_path: Path) -> None:
 
     db = tmp_path / "ntfy.db"
     settings = Settings(
+        _env_file=None,
         db_path=str(db),
+        trip_type="one_way",
         date_from="2027-04-15",
         date_to="2027-04-15",
         max_dates_per_run=1,

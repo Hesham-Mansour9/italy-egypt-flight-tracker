@@ -41,13 +41,21 @@ def _render_leaderboard(console: Console, deal_key: str, offers: list[Normalized
     table.add_column("True Total", justify="right", style="bold green")
     table.add_column("Notes", overflow="fold")
 
-    for idx, item in enumerate(offers, start=1):
+    for idx, item in enumerate(offers[:15], start=1):
         b = item.breakdown
-        note = "Included" if b.fee_source == "included" else b.checked_bag_note
+        if item.return_leg is not None:
+            route = f"{item.route_label} | {item.return_leg.route_label}"
+            note = f"{item.stay_days}d stay (2x OW)"
+        elif item.booking_strategy == "round_trip_same_airline":
+            route = f"{item.route_label} (RT)"
+            note = f"{item.stay_days}d stay (RT)"
+        else:
+            route = item.route_label
+            note = "Included" if b.fee_source == "included" else b.checked_bag_note
         table.add_row(
             str(idx),
             f"{item.canonical_airline_name} ({item.canonical_airline_code})",
-            item.route_label,
+            route,
             f"€{b.base_fare_eur:.2f}",
             f"€{b.carry_on_fee_eur:.2f}",
             f"€{b.checked_bag_fee_eur:.2f}",
@@ -235,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--provider", choices=["auto", "serpapi", "duffel", "google_flights_direct", "mock"])
     p_scan.add_argument("--dry-run", action="store_true", help="Do not persist state or send external notifications")
     p_scan.add_argument("--include-red-sea", action="store_true", help="Include SSH & HRG destinations")
-    p_scan.add_argument("--trip-type", choices=["one_way", "round_trip"])
+    p_scan.add_argument("--trip-type", choices=["short_stay_combo", "one_way", "round_trip"])
     p_scan.add_argument("--budget", type=float, help="Override target budget in EUR")
     p_scan.add_argument("--date-from", help="Start date YYYY-MM-DD")
     p_scan.add_argument("--date-to", help="End date YYYY-MM-DD")
@@ -243,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_demo = sub.add_parser("demo", help="Run 3-cycle mock demo showing True Total ranking & anti-spam")
     p_demo.add_argument("--include-red-sea", action="store_true")
-    p_demo.add_argument("--trip-type", choices=["one_way", "round_trip"])
+    p_demo.add_argument("--trip-type", choices=["short_stay_combo", "one_way", "round_trip"])
     p_demo.add_argument("--db-path", help="SQLite DB path for demo")
 
     p_hist = sub.add_parser("history", help="Show tracked lowest True Total Price records")

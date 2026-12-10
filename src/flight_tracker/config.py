@@ -32,13 +32,17 @@ class Settings(BaseSettings):
     origins: str = "MXP,BGY,LIN"
     destinations: str = "CAI,SPX,ALY"
     include_red_sea_hubs: bool = False
-    trip_type: TripType = "one_way"
+    trip_type: TripType = "short_stay_combo"
     date_from: str = ""
     date_to: str = ""
     lookahead_days_start: int = Field(default=1, ge=1, le=365)
     lookahead_days_end: int = Field(default=45, ge=1, le=365)
     departure_weekdays: str = ""
     return_stay_days: int = Field(default=7, ge=1, le=90)
+    min_stay_days: int = Field(default=1, ge=1, le=30)
+    max_stay_days: int = Field(default=7, ge=1, le=60)
+    min_turnaround_hours: float = Field(default=4.0, ge=0.0, le=24.0)
+    include_same_airline_round_trips: bool = True
     max_stops: int = Field(default=1, ge=0, le=3)
     max_dates_per_run: int = Field(default=45, ge=1, le=90)
     date_sampling_mode: Literal["rotating", "even"] = "rotating"
@@ -50,9 +54,10 @@ class Settings(BaseSettings):
     carry_on_weight_kg: int = Field(default=10, ge=0, le=20)
     require_checked_bag: bool = True
     checked_bag_weight_kg: int = Field(default=23, ge=0, le=40)
+    return_extra_baggage: bool = False
 
     # Deal Thresholds & Anti-Spam
-    target_budget_eur: float = Field(default=130.0, gt=0)
+    target_budget_eur: float = Field(default=230.0, gt=0)
     min_price_drop_eur: float = Field(default=10.0, ge=1.0)
     alert_cooldown_hours: int = Field(default=12, ge=0)
     tracking_granularity: Literal["corridor_date", "route_date"] = "corridor_date"
@@ -108,6 +113,18 @@ class Settings(BaseSettings):
             carry_on_weight_kg=self.carry_on_weight_kg,
             checked_bag=self.require_checked_bag,
             checked_bag_weight_kg=self.checked_bag_weight_kg,
+        )
+
+    @property
+    def return_baggage_requirement(self) -> BaggageRequirement:
+        if self.return_extra_baggage:
+            return self.baggage_requirement
+        return BaggageRequirement(
+            personal_item=True,
+            carry_on=False,
+            carry_on_weight_kg=0,
+            checked_bag=False,
+            checked_bag_weight_kg=0,
         )
 
     def resolve_rules_path(self) -> Path:

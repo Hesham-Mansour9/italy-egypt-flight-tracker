@@ -237,6 +237,7 @@ def normalize_offer(
     requirement: BaggageRequirement,
     rules_path: str | Path,
     scan_date: date | None = None,
+    include_return_bags: bool = True,
 ) -> NormalizedFlightOffer:
     """Compute True Total Price and strict rule warnings for a raw flight offer."""
     rules = load_baggage_rules(rules_path)
@@ -247,7 +248,7 @@ def normalize_offer(
     is_target = entry is not None
 
     season_tier = get_season_tier(offer.outbound_date, scan_date=scan_date)
-    direction_multiplier = 2 if offer.trip_type == "round_trip" else 1
+    direction_multiplier = 2 if (offer.trip_type == "round_trip" and include_return_bags) else 1
     warnings: list[str] = list(entry.get("warnings", [])) if entry else []
 
     carry_fee, carry_note, carry_src = _compute_carry_on_component(

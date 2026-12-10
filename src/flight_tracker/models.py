@@ -7,7 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-TripType = Literal["one_way", "round_trip"]
+TripType = Literal["short_stay_combo", "one_way", "round_trip"]
+BookingStrategy = Literal["single_ticket", "two_one_ways", "round_trip_same_airline"]
 FeeSource = Literal["included", "live_api", "airline_tariff_rulebook"]
 TriggerReason = Literal["below_target_budget", "beats_previous_lowest"]
 
@@ -76,6 +77,10 @@ class NormalizedFlightOffer(BaseModel):
     is_full_service: bool
     is_target_airline: bool
     breakdown: PriceBreakdown
+    return_leg: NormalizedFlightOffer | None = None
+    stay_days: int | None = None
+    booking_strategy: BookingStrategy = "single_ticket"
+    shorter_stay_alternative: str | None = None
 
     @property
     def true_total_eur(self) -> float:
