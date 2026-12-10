@@ -148,6 +148,7 @@ def test_build_multi_origin_tfs_one_way_and_round_trip() -> None:
     info.ParseFromString(base64.b64decode(ow_tfs))
     assert len(info.data) == 1
     assert info.data[0].date == "2027-01-22"
+    assert not info.HasField("max_price")
 
     rt_req = SearchRequest(
         origins=["MXP", "BGY"],
@@ -162,3 +163,4 @@ def test_build_multi_origin_tfs_one_way_and_round_trip() -> None:
     assert len(rt_info.data) == 2
     assert rt_info.data[0].date == "2027-01-22"
     assert rt_info.data[1].date == "2027-01-29"
+    assert not rt_info.HasField("max_price")

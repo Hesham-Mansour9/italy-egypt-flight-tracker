@@ -93,7 +93,7 @@ def _build_multi_origin_tfs(origins: list[str], dest: str, request: SearchReques
         seat=info.seat,
         trip=info.trip,
         passengers=info.passengers,
-        max_price=info.max_price,
+        max_price=info.max_price if info.HasField("max_price") else None,
     ).SerializeToString()
 
     return base64.b64encode(repeated_fds + tail_info).decode("utf-8")
@@ -213,6 +213,7 @@ class DirectGoogleFlightsProvider(FlightProvider):
         norm_origins = list(dict.fromkeys(normalize_airport_for_provider(o, "google_flights") for o in origins))
         norm_d = normalize_airport_for_provider(dest, "google_flights")
         cache_params = {
+            "v": 2,
             "origins": norm_origins,
             "dest": norm_d,
             "outbound_date": request.outbound_date,
@@ -275,14 +276,17 @@ class DirectGoogleFlightsProvider(FlightProvider):
             return []
 
         dests = list(dict.fromkeys(normalize_airport_for_provider(d, "google_flights") for d in request.destinations))
-        if not request.origins or not dests:
+        norm_origins = list(dict.fromkeys(normalize_airport_for_provider(o, "google_flights") for o in request.origins))
+        if not norm_origins or not dests:
             return []
 
+        origin_chunks = [norm_origins[i : i + 7] for i in range(0, len(norm_origins), 7)]
+        tasks = [(chunk, dest) for chunk in origin_chunks for dest in dests]
         offers: list[RawFlightOffer] = []
-        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(dests))) as pool:
+        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(tasks))) as pool:
             futures = [
-                pool.submit(self._fetch_multi_origins_to_dest, request.origins, dest, request)
-                for dest in dests
+                pool.submit(self._fetch_multi_origins_to_dest, chunk, dest, request)
+                for chunk, dest in tasks
             ]
             for fut in as_completed(futures):
                 offers.extend(fut.result())
