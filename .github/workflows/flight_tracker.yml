@@ -2,15 +2,14 @@ name: Italy-Egypt Flight Deal Tracker
 
 on:
   schedule:
-    # Default: every 30 minutes 24/7.
-    # To switch to every 10 minutes, replace '*/30 * * * *' with '*/10 * * * *'.
-    - cron: '*/30 * * * *'
+    # Runs every 10 minutes 24/7 (change '*/10 * * * *' to '*/30 * * * *' for 30-minute intervals).
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'Run without sending notifications or modifying persistent DB'
         required: false
-        default: 'false'
+        default: false
         type: boolean
       provider_mode:
         description: 'Override provider (auto, serpapi, duffel, google_flights_direct, mock)'
