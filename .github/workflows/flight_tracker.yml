@@ -78,7 +78,7 @@ jobs:
           TRIP_TYPE: ${{ vars.TRIP_TYPE || 'one_way' }}
           DATE_FROM: ${{ vars.DATE_FROM || '' }}
           DATE_TO: ${{ vars.DATE_TO || '' }}
-          LOOKAHEAD_DAYS_START: ${{ vars.LOOKAHEAD_DAYS_START || '14' }}
+          LOOKAHEAD_DAYS_START: ${{ vars.LOOKAHEAD_DAYS_START || '1' }}
           LOOKAHEAD_DAYS_END: ${{ vars.LOOKAHEAD_DAYS_END || '45' }}
           MAX_DATES_PER_RUN: ${{ vars.MAX_DATES_PER_RUN || '5' }}
           REQUIRE_PERSONAL_ITEM: ${{ vars.REQUIRE_PERSONAL_ITEM || 'true' }}

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date, timedelta
+from math import ceil
 from pathlib import Path
 from typing import Literal
 
@@ -33,12 +35,13 @@ class Settings(BaseSettings):
     trip_type: TripType = "one_way"
     date_from: str = ""
     date_to: str = ""
-    lookahead_days_start: int = Field(default=14, ge=1, le=365)
+    lookahead_days_start: int = Field(default=1, ge=1, le=365)
     lookahead_days_end: int = Field(default=45, ge=1, le=365)
     departure_weekdays: str = ""
     return_stay_days: int = Field(default=7, ge=1, le=90)
     max_stops: int = Field(default=1, ge=0, le=3)
     max_dates_per_run: int = Field(default=5, ge=1, le=30)
+    date_sampling_mode: Literal["rotating", "even"] = "rotating"
     target_airlines_only: bool = True
 
     # Baggage Requirements
@@ -112,7 +115,11 @@ class Settings(BaseSettings):
             return Path(self.baggage_rules_path)
         return Path(__file__).resolve().parents[2] / "config" / "airline_baggage_rules.yaml"
 
-    def resolve_search_dates(self, reference_today: date | None = None) -> list[tuple[str, str | None]]:
+    def resolve_search_dates(
+        self,
+        reference_today: date | None = None,
+        rotation_slot: int | None = None,
+    ) -> list[tuple[str, str | None]]:
         """Build bounded list of (outbound_date, return_date) ISO tuples to query."""
         today = reference_today or date.today()
         start = date.fromisoformat(self.date_from) if self.date_from else today + timedelta(days=self.lookahead_days_start)
@@ -134,11 +141,15 @@ class Settings(BaseSettings):
         if not candidates:
             candidates = [start]
 
-        # Evenly sample across the date window when capped by max_dates_per_run
         if len(candidates) > self.max_dates_per_run:
-            step = (len(candidates) - 1) / max(1, self.max_dates_per_run - 1)
-            indices = sorted({round(i * step) for i in range(self.max_dates_per_run)})
-            candidates = [candidates[idx] for idx in indices]
+            if self.date_sampling_mode == "rotating":
+                num_batches = ceil(len(candidates) / self.max_dates_per_run)
+                slot = (int(time.time() // 600) if rotation_slot is None else rotation_slot) % num_batches
+                candidates = candidates[slot::num_batches][: self.max_dates_per_run]
+            else:
+                step = (len(candidates) - 1) / max(1, self.max_dates_per_run - 1)
+                indices = sorted({round(i * step) for i in range(self.max_dates_per_run)})
+                candidates = [candidates[idx] for idx in indices]
 
         pairs: list[tuple[str, str | None]] = []
         for out_dt in candidates:
