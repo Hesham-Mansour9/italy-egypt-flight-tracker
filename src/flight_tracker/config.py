@@ -58,9 +58,9 @@ class Settings(BaseSettings):
     return_extra_baggage: bool = False
 
     # Deal Thresholds & Anti-Spam
-    target_budget_eur: float = Field(default=230.0, gt=0)
+    target_budget_eur: float = Field(default=300.0, gt=0)
     min_price_drop_eur: float = Field(default=10.0, ge=1.0)
-    max_drop_alert_price_eur: float = Field(default=250.0, ge=0.0)
+    max_drop_alert_price_eur: float = Field(default=300.0, ge=0.0)
     alert_cooldown_hours: int = Field(default=12, ge=0)
     tracking_granularity: Literal["corridor_date", "route_date"] = "corridor_date"
 

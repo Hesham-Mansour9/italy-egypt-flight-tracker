@@ -101,9 +101,9 @@ jobs:
           REQUIRE_CHECKED_BAG: ${{ vars.REQUIRE_CHECKED_BAG || 'true' }}
           CHECKED_BAG_WEIGHT_KG: ${{ vars.CHECKED_BAG_WEIGHT_KG || '23' }}
           RETURN_EXTRA_BAGGAGE: ${{ vars.RETURN_EXTRA_BAGGAGE || 'false' }}
-          TARGET_BUDGET_EUR: ${{ vars.TARGET_BUDGET_EUR || '230.0' }}
+          TARGET_BUDGET_EUR: ${{ vars.TARGET_BUDGET_EUR || '300.0' }}
           MIN_PRICE_DROP_EUR: ${{ vars.MIN_PRICE_DROP_EUR || '10.0' }}
-          MAX_DROP_ALERT_PRICE_EUR: ${{ vars.MAX_DROP_ALERT_PRICE_EUR || '250.0' }}
+          MAX_DROP_ALERT_PRICE_EUR: ${{ vars.MAX_DROP_ALERT_PRICE_EUR || '300.0' }}
           ALERT_COOLDOWN_HOURS: ${{ vars.ALERT_COOLDOWN_HOURS || '12' }}
           DAILY_HEARTBEAT_ENABLED: ${{ vars.DAILY_HEARTBEAT_ENABLED || 'true' }}
           HEARTBEAT_INTERVAL_HOURS: ${{ vars.HEARTBEAT_INTERVAL_HOURS || '6' }}
