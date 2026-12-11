@@ -87,6 +87,7 @@ def _cmd_scan(args: argparse.Namespace, console: Console) -> int:
         settings=settings,
         dry_run=args.dry_run,
         provider_override=args.provider,
+        force_heartbeat=args.force_heartbeat,
     )
 
     console.print(
@@ -248,6 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--date-from", help="Start date YYYY-MM-DD")
     p_scan.add_argument("--date-to", help="End date YYYY-MM-DD")
     p_scan.add_argument("--db-path", help="Override SQLite DB path")
+    p_scan.add_argument("--force-heartbeat", action="store_true", help="Send Telegram daily status heartbeat on this scan")
 
     p_demo = sub.add_parser("demo", help="Run 3-cycle mock demo showing True Total ranking & anti-spam")
     p_demo.add_argument("--include-red-sea", action="store_true")

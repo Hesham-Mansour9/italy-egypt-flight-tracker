@@ -2,12 +2,22 @@ name: Italy-Egypt Flight Deal Tracker
 
 on:
   schedule:
-    # Runs every 10 minutes 24/7 (offset by 3 min to avoid GitHub :00/:30 queue drops).
-    - cron: '3,13,23,33,43,53 * * * *'
+    # Runs every 15 minutes 24/7 at off-peak UTC minutes to avoid queue congestion.
+    - cron: '2,17,32,47 * * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/flight_deal_scanner.yml'
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'Run without sending notifications or modifying persistent DB'
+        required: false
+        default: false
+        type: boolean
+      send_heartbeat:
+        description: 'Force sending a Telegram daily status heartbeat on this run'
         required: false
         default: false
         type: boolean
@@ -95,16 +105,21 @@ jobs:
           MIN_PRICE_DROP_EUR: ${{ vars.MIN_PRICE_DROP_EUR || '10.0' }}
           MAX_DROP_ALERT_PRICE_EUR: ${{ vars.MAX_DROP_ALERT_PRICE_EUR || '250.0' }}
           ALERT_COOLDOWN_HOURS: ${{ vars.ALERT_COOLDOWN_HOURS || '12' }}
+          DAILY_HEARTBEAT_ENABLED: ${{ vars.DAILY_HEARTBEAT_ENABLED || 'true' }}
+          DAILY_HEARTBEAT_HOUR_UTC: ${{ vars.DAILY_HEARTBEAT_HOUR_UTC || '7' }}
           PROVIDER_MODE: ${{ inputs.provider_mode || vars.PROVIDER_MODE || 'auto' }}
           SERPAPI_DAILY_LIMIT: ${{ vars.SERPAPI_DAILY_LIMIT || '8' }}
           SERPAPI_MONTHLY_LIMIT: ${{ vars.SERPAPI_MONTHLY_LIMIT || '200' }}
           DB_PATH: data/flight_tracker.db
         run: |
-          DRY_FLAG=""
+          EXTRA_FLAGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            DRY_FLAG="--dry-run"
+            EXTRA_FLAGS="$EXTRA_FLAGS --dry-run"
           fi
-          python -m flight_tracker.cli scan $DRY_FLAG
+          if [ "${{ inputs.send_heartbeat }}" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --force-heartbeat"
+          fi
+          python -m flight_tracker.cli scan $EXTRA_FLAGS
 
       - name: Save updated SQLite price history & quota ledger
         if: always()

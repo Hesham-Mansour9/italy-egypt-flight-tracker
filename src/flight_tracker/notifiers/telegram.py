@@ -27,7 +27,7 @@ class TelegramNotifier:
         retry=retry_if_exception_type((httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError)),
         reraise=True,
     )
-    def send_raw_message(self, html_text: str) -> dict:
+    def send_raw_message(self, html_text: str, disable_notification: bool = False) -> dict:
         if not self.is_configured():
             raise ValueError("Telegram bot_token and chat_id must be configured.")
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
@@ -36,6 +36,7 @@ class TelegramNotifier:
             "text": html_text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
+            "disable_notification": disable_notification,
         }
         with httpx.Client(timeout=20.0) as client:
             resp = client.post(url, json=payload)

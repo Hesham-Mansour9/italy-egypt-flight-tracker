@@ -157,3 +157,111 @@ def test_dispatcher_reads_ntfy_topic_from_env_when_omitted(monkeypatch) -> None:
     dispatcher = NotificationDispatcher(telegram=_StubTelegram(), email=_StubEmail())  # type: ignore[arg-type]
     assert dispatcher.ntfy.is_configured() is True
     assert dispatcher.ntfy.topic == "env-flight-topic"
+
+
+def test_daily_heartbeat_sends_silently_once_per_utc_day(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("NTFY_TOPIC", raising=False)
+    from datetime import datetime, timezone
+    from flight_tracker.notifiers import format_heartbeat_telegram_html
+
+    class _RecordingTelegram:
+        def __init__(self) -> None:
+            self.sent = []
+            self.raw_messages: list[tuple[str, bool]] = []
+
+        def is_configured(self) -> bool:
+            return True
+
+        def send_alert(self, alert) -> None:
+            self.sent.append(alert)
+
+        def send_raw_message(self, html_text: str, disable_notification: bool = False) -> dict:
+            self.raw_messages.append((html_text, disable_notification))
+            return {"ok": True}
+
+    db = tmp_path / "hb.db"
+    storage = FlightTrackerStorage(db)
+    tg = _RecordingTelegram()
+    dispatcher = NotificationDispatcher(telegram=tg, email=_StubEmail())  # type: ignore[arg-type]
+    current_hour = datetime.now(timezone.utc).hour
+    settings = Settings(
+        _env_file=None,
+        db_path=str(db),
+        trip_type="short_stay_combo",
+        date_from="2027-01-19",
+        date_to="2027-01-19",
+        min_stay_days=1,
+        max_stay_days=3,
+        max_dates_per_run=1,
+        target_budget_eur=230.0,
+        daily_heartbeat_enabled=True,
+        daily_heartbeat_hour_utc=current_hour,
+        provider_mode="mock",
+    )
+
+    s1 = run_scan(
+        settings=settings,
+        storage=storage,
+        provider=MockProvider(),
+        dispatcher=dispatcher,
+        dry_run=False,
+        reference_today=date(2026, 12, 10),
+    )
+    assert len(tg.raw_messages) == 1
+    hb_html, silent = tg.raw_messages[0]
+    assert silent is True
+    assert "DAILY TRACKER STATUS — ACTIVE" in hb_html
+    assert "Top 1 Live Options Right Now" in hb_html
+    for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
+        assert emoji not in hb_html
+
+    # Second scan on the same UTC day must NOT send a duplicate heartbeat
+    run_scan(
+        settings=settings,
+        storage=storage,
+        provider=MockProvider(),
+        dispatcher=dispatcher,
+        dry_run=False,
+        reference_today=date(2026, 12, 10),
+    )
+    assert len(tg.raw_messages) == 1
+
+    direct_html = format_heartbeat_telegram_html(45, len(s1.evaluations), 1, [], 230.0, 250.0)
+    assert "Dates Checked: 45 upcoming days" in direct_html
+
+
+def test_github_watchdog_should_dispatch_fallback() -> None:
+    import importlib.util
+    from datetime import datetime, timezone
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "github_watchdog.py"
+    spec = importlib.util.spec_from_file_location("github_watchdog", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    now = datetime(2026, 12, 11, 6, 0, 0, tzinfo=timezone.utc)
+
+    # Healthy recent run (10 min old) -> skip
+    need, reason = mod.should_dispatch_fallback(
+        [{"status": "completed", "created_at": "2026-12-11T05:50:00Z"}],
+        now,
+        max_stale_minutes=18.0,
+    )
+    assert need is False and reason.startswith("healthy_age_")
+
+    # Run currently in progress -> skip
+    need_active, reason_active = mod.should_dispatch_fallback(
+        [{"status": "in_progress", "created_at": "2026-12-11T05:30:00Z"}],
+        now,
+        max_stale_minutes=18.0,
+    )
+    assert need_active is False and reason_active == "run_already_active"
+
+    # Stale latest run (25 min old) -> dispatch fallback
+    need_stale, reason_stale = mod.should_dispatch_fallback(
+        [{"status": "completed", "created_at": "2026-12-11T05:35:00Z"}],
+        now,
+        max_stale_minutes=18.0,
+    )
+    assert need_stale is True and reason_stale.startswith("stale_age_")

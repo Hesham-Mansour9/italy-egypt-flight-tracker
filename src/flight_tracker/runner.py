@@ -6,13 +6,19 @@ import logging
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .combo import build_short_stay_offers_by_date
 from .config import Settings
 from .deals import build_alert_fingerprint, build_deal_key, evaluate_deals_for_key, rank_and_filter_offers
 from .models import DealEvaluation, RawFlightOffer
-from .notifiers import NotificationDispatcher, NtfyNotifier, SmtpEmailNotifier, TelegramNotifier
+from .notifiers import (
+    NotificationDispatcher,
+    NtfyNotifier,
+    SmtpEmailNotifier,
+    TelegramNotifier,
+    format_heartbeat_telegram_html,
+)
 from .providers import (
     DirectGoogleFlightsProvider,
     DuffelProvider,
@@ -119,6 +125,63 @@ def resolve_provider(
     )
 
 
+def _maybe_send_daily_heartbeat(
+    settings: Settings,
+    store: FlightTrackerStorage,
+    active_dispatcher: NotificationDispatcher,
+    dates_count: int,
+    raw_offer_count: int,
+    evaluations: list[DealEvaluation],
+    alerts_sent: list[tuple[str, list[str]]],
+    dry_run: bool,
+    force_heartbeat: bool,
+) -> None:
+    """Send at most one silent Telegram status message per UTC day so the user knows scanning is active."""
+    if dry_run:
+        return
+    if not (force_heartbeat or settings.daily_heartbeat_enabled):
+        return
+    tg = getattr(active_dispatcher, "telegram", None)
+    if tg is None or not tg.is_configured() or not hasattr(tg, "send_raw_message"):
+        return
+
+    now_utc = datetime.now(timezone.utc)
+    if not force_heartbeat and now_utc.hour < settings.daily_heartbeat_hour_utc:
+        return
+
+    hb_key = f"heartbeat:{now_utc.date().isoformat()}"
+    if not force_heartbeat and store.has_recent_alert(hb_key, cooldown_hours=24):
+        return
+
+    best_candidates = [
+        (ev.deal_key, ev.ranked_offers[0])
+        for ev in evaluations
+        if ev.ranked_offers
+    ]
+    best_candidates.sort(key=lambda pair: (pair[1].true_total_eur, pair[1].stay_days or 99))
+    top_deals = best_candidates[:3]
+
+    html_msg = format_heartbeat_telegram_html(
+        dates_count=dates_count,
+        raw_offer_count=raw_offer_count,
+        alerts_count=len(alerts_sent),
+        top_deals=top_deals,
+        target_budget_eur=settings.target_budget_eur,
+        max_drop_cap_eur=settings.max_drop_alert_price_eur,
+    )
+    try:
+        tg.send_raw_message(html_msg, disable_notification=not force_heartbeat)
+        store.record_sent_alert(
+            fingerprint=hb_key,
+            deal_key=hb_key,
+            true_total_eur=top_deals[0][1].true_total_eur if top_deals else 0.0,
+            trigger_reason="daily_heartbeat",
+            channel="telegram",
+        )
+    except Exception as exc:
+        logger.warning("Failed to send daily Telegram status heartbeat: %s", exc)
+
+
 def run_scan(
     settings: Settings,
     storage: FlightTrackerStorage | None = None,
@@ -127,6 +190,7 @@ def run_scan(
     dry_run: bool = False,
     provider_override: str | None = None,
     reference_today: date | None = None,
+    force_heartbeat: bool = False,
 ) -> ScanSummary:
     """Execute one full scan across configured Italy -> Egypt routes and dates."""
     store = storage or FlightTrackerStorage(settings.db_path)
@@ -248,6 +312,17 @@ def run_scan(
                         trigger_reason=",".join(evaluation.alert.trigger_reasons),
                         channel=",".join(channels),
                     )
+        _maybe_send_daily_heartbeat(
+            settings=settings,
+            store=store,
+            active_dispatcher=active_dispatcher,
+            dates_count=len(date_pairs),
+            raw_offer_count=len(all_raw),
+            evaluations=evaluations,
+            alerts_sent=alerts_sent,
+            dry_run=dry_run,
+            force_heartbeat=force_heartbeat,
+        )
         return ScanSummary(
             provider_used=active_provider.name,
             dates_scanned=date_pairs,
@@ -302,6 +377,17 @@ def run_scan(
                     channel=",".join(channels),
                 )
 
+    _maybe_send_daily_heartbeat(
+        settings=settings,
+        store=store,
+        active_dispatcher=active_dispatcher,
+        dates_count=len(date_pairs),
+        raw_offer_count=len(all_raw),
+        evaluations=evaluations,
+        alerts_sent=alerts_sent,
+        dry_run=dry_run,
+        force_heartbeat=force_heartbeat,
+    )
     return ScanSummary(
         provider_used=active_provider.name,
         dates_scanned=date_pairs,

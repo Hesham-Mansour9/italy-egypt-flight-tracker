@@ -502,3 +502,44 @@ def format_email_html(alert: DealAlert) -> str:
     """Render clean HTML body for SMTP fallback notifications."""
     tg_html = format_telegram_html(alert).replace("\n", "<br>\n")
     return f"<html><body style='font-family: Arial, sans-serif; line-height: 1.6;'>{tg_html}</body></html>"
+
+
+def format_heartbeat_telegram_html(
+    dates_count: int,
+    raw_offer_count: int,
+    alerts_count: int,
+    top_deals: list[tuple[str, NormalizedFlightOffer]],
+    target_budget_eur: float,
+    max_drop_cap_eur: float,
+) -> str:
+    """Render clean, emoji-free daily status heartbeat confirming 24/7 automatic scans are healthy."""
+    drop_label = f"€{max_drop_cap_eur:.2f}" if max_drop_cap_eur > 0 else "No Cap"
+    lines = [
+        "<b>DAILY TRACKER STATUS — ACTIVE</b>",
+        "<i>Automatic scanner is running normally (24/7)</i>",
+        "",
+        "<b>Last Scan Summary</b>",
+        f"Dates Checked: {dates_count} upcoming days",
+        f"Live Offers Scanned: {raw_offer_count}",
+        f"New Deal Alerts Fired: {alerts_count}",
+        f"Target Budget: €{target_budget_eur:.2f}  |  Drop Alert Cap: {drop_label}",
+        "Routes: Milan (MXP, BGY, LIN) → CAI  |  Any Egypt Airport → Milan",
+    ]
+    if top_deals:
+        lines.extend(["", f"<b>Top {len(top_deals)} Live Options Right Now</b>"])
+        for idx, (_, item) in enumerate(top_deals, start=1):
+            o = item.offer
+            if item.return_leg is not None:
+                ro = item.return_leg.offer
+                stay_txt = f"{item.stay_days}d stay" if item.stay_days else "combo"
+                lines.append(
+                    f"{idx}. <b>€{item.true_total_eur:.2f}</b> ({html.escape(stay_txt)}) — "
+                    f"{html.escape(o.origin)}→{html.escape(o.destination)} ({html.escape(o.airline_name)}, {html.escape(o.outbound_date)}) + "
+                    f"{html.escape(ro.origin)}→{html.escape(ro.destination)} ({html.escape(item.return_leg.canonical_airline_name)}, {html.escape(ro.outbound_date)})"
+                )
+            else:
+                lines.append(
+                    f"{idx}. <b>€{item.true_total_eur:.2f}</b> — "
+                    f"{html.escape(o.origin)}→{html.escape(o.destination)} ({html.escape(item.canonical_airline_name)}, {html.escape(o.outbound_date)})"
+                )
+    return "\n".join(lines)

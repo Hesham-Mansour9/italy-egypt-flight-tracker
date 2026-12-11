@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     # Notifications
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    daily_heartbeat_enabled: bool = False
+    daily_heartbeat_hour_utc: int = Field(default=7, ge=0, le=23)
     ntfy_topic: str = ""
     ntfy_base_url: str = "https://ntfy.sh"
     smtp_host: str = "smtp.gmail.com"
