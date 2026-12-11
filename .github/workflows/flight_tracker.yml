@@ -2,8 +2,8 @@ name: Italy-Egypt Flight Deal Tracker
 
 on:
   schedule:
-    # Runs every 10 minutes 24/7 (change '*/10 * * * *' to '*/30 * * * *' for 30-minute intervals).
-    - cron: '*/10 * * * *'
+    # Runs every 10 minutes 24/7 (offset by 3 min to avoid GitHub :00/:30 queue drops).
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
