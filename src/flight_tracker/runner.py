@@ -178,6 +178,7 @@ def _maybe_send_daily_heartbeat(
             trigger_reason="daily_heartbeat",
             channel="telegram",
         )
+        logger.info("Sent daily Telegram status heartbeat (%s).", hb_key)
     except Exception as exc:
         logger.warning("Failed to send daily Telegram status heartbeat: %s", exc)
 
