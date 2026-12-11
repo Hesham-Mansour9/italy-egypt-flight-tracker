@@ -4,7 +4,12 @@ from types import SimpleNamespace
 
 from flight_tracker.airports import canonical_airport, normalize_airport_for_provider
 from flight_tracker.providers.base import SearchRequest
-from flight_tracker.providers.direct_gf_provider import _build_multi_origin_tfs, parse_fast_flights_results
+from flight_tracker.providers.direct_gf_provider import (
+    DirectGoogleFlightsProvider,
+    _build_multi_airport_tfs,
+    _build_multi_origin_tfs,
+    parse_fast_flights_results,
+)
 from flight_tracker.providers.duffel_provider import parse_duffel_response
 from flight_tracker.providers.serpapi_provider import parse_serpapi_response
 
@@ -164,3 +169,40 @@ def test_build_multi_origin_tfs_one_way_and_round_trip() -> None:
     assert rt_info.data[0].date == "2027-01-22"
     assert rt_info.data[1].date == "2027-01-29"
     assert not rt_info.HasField("max_price")
+
+
+def test_build_multi_airport_tfs_and_batch_planning() -> None:
+    import base64
+    from fast_flights.pb import flights_pb2
+
+    req = SearchRequest(
+        origins=["ALY", "SSH", "HRG"],
+        destinations=["MXP", "BGY", "LIN"],
+        outbound_date="2027-01-22",
+    )
+    tfs = _build_multi_airport_tfs(["ALY", "SSH", "HRG"], ["MXP", "BGY", "LIN"], req)
+    info = flights_pb2.Info()
+    info.ParseFromString(base64.b64decode(tfs))
+    assert len(info.data) == 1
+    assert info.data[0].date == "2027-01-22"
+
+    provider = DirectGoogleFlightsProvider()
+    out_req = SearchRequest(origins=["MXP", "BGY", "LIN"], destinations=["CAI"], outbound_date="2027-01-22")
+    out_batches = provider._plan_search_batches(["MXP", "BGY", "LIN"], ["CAI"], out_req)
+    assert out_batches == [
+        (["MXP"], ["CAI"], False),
+        (["BGY"], ["CAI"], False),
+        (["LIN"], ["CAI"], False),
+    ]
+
+    ret_req = SearchRequest(
+        origins=["CAI", "SPX", "ALY", "SSH", "HRG"],
+        destinations=["MXP", "BGY", "LIN"],
+        outbound_date="2027-01-24",
+    )
+    ret_batches = provider._plan_search_batches(["CAI", "SPX", "ALY", "SSH", "HRG"], ["MXP", "BGY", "LIN"], ret_req)
+    assert ret_batches == [
+        (["CAI"], ["MXP", "BGY", "LIN"], True),
+        (["SPX"], ["MXP", "BGY", "LIN"], True),
+        (["ALY", "SSH", "HRG"], ["MXP", "BGY", "LIN"], True),
+    ]

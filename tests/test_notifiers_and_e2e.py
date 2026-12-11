@@ -35,6 +35,7 @@ def test_telegram_html_contains_all_required_fields(tmp_path: Path, monkeypatch)
     settings = Settings(
         _env_file=None,
         db_path=str(db),
+        destinations="CAI,SPX,ALY",
         trip_type="one_way",
         date_from="2027-04-15",
         date_to="2027-04-15",
@@ -70,6 +71,8 @@ def test_telegram_html_contains_all_required_fields(tmp_path: Path, monkeypatch)
     assert "Checked Bag: €54.00" in rendered
     assert "<b>True Total: €120.99</b>" in rendered
     assert "cheaper than" in rendered
+    assert "Size &amp; Weight Limits" in rendered
+    assert "40x30x20 cm" in rendered
     assert "gate penalty" in rendered.lower()
     assert "https://wizzair.com" in rendered
     assert "\n\n\n" in rendered
@@ -113,6 +116,7 @@ def test_ntfy_notifier_payload_and_url_normalization(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,
         db_path=str(db),
+        destinations="CAI,SPX,ALY",
         trip_type="one_way",
         date_from="2027-04-15",
         date_to="2027-04-15",

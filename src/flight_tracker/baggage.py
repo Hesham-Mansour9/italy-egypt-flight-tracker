@@ -244,6 +244,37 @@ def _compute_checked_component(
     return round(fee_per_dir * direction_multiplier, 2), f"{note} (x{direction_multiplier})", "airline_tariff_rulebook", tier_kg
 
 
+def _resolve_baggage_limits(
+    entry: dict[str, Any] | None,
+    checked_allowance_kg: int,
+) -> tuple[str, str, str, str]:
+    """Return (personal_item_limit, carry_on_limit, checked_bag_limit, base_only_limit)."""
+    limits = entry.get("limits", {}) if entry else {}
+    included = entry.get("included", {}) if entry else {}
+
+    personal_limit = str(limits.get("personal_item") or "Small under-seat personal item")
+    default_carry = f"{included.get('carry_on_dims', '55x40x20 cm')}, max {included.get('carry_on_max_kg', 8)} kg"
+    carry_limit = str(limits.get("carry_on") or default_carry)
+    checked_dims = str(limits.get("checked_dims") or "158 cm (L+W+H)")
+    max_per_piece = limits.get("checked_max_per_piece_kg")
+
+    if checked_allowance_kg > 0:
+        if max_per_piece and checked_allowance_kg > int(max_per_piece):
+            checked_limit = (
+                f"{checked_dims}, max {checked_allowance_kg} kg total (max {int(max_per_piece)} kg/bag)"
+            )
+        else:
+            checked_limit = f"{checked_dims}, max {checked_allowance_kg} kg"
+    else:
+        checked_limit = f"Not included ({checked_dims} if added)"
+
+    base_only_limit = str(
+        limits.get("base_only_summary")
+        or f"Carry-on {carry_limit} + Personal {personal_limit}"
+    )
+    return personal_limit, carry_limit, checked_limit, base_only_limit
+
+
 def normalize_offer(
     offer: RawFlightOffer,
     requirement: BaggageRequirement,
@@ -278,6 +309,9 @@ def normalize_offer(
         fee_source = "included"
 
     true_total = round(offer.base_fare_eur + carry_fee + checked_fee, 2)
+    personal_limit, carry_limit, checked_limit, base_only_limit = _resolve_baggage_limits(
+        entry, checked_allowance_kg
+    )
 
     normalized_raw = offer.model_copy(
         update={
@@ -294,6 +328,10 @@ def normalize_offer(
         checked_bag_fee_eur=checked_fee,
         checked_bag_note=checked_note,
         checked_allowance_kg=checked_allowance_kg,
+        personal_item_limit=personal_limit,
+        carry_on_limit=carry_limit,
+        checked_bag_limit=checked_limit,
+        base_only_limit=base_only_limit,
         true_total_eur=true_total,
         fee_source=fee_source,
         season_tier=season_tier,

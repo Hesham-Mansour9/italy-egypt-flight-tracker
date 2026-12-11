@@ -5,7 +5,51 @@ from __future__ import annotations
 import html
 
 from ..airports import airport_display_name
-from ..models import DealAlert, NormalizedFlightOffer
+from ..models import DealAlert, NormalizedFlightOffer, PriceBreakdown
+
+
+def _format_full_limits_html(airline_name: str, breakdown: PriceBreakdown) -> list[str]:
+    if not (breakdown.personal_item_limit or breakdown.carry_on_limit or breakdown.checked_bag_limit):
+        return []
+    lines = [f"<b>Size &amp; Weight Limits ({html.escape(airline_name)}):</b>"]
+    if breakdown.personal_item_limit:
+        lines.append(f"  - Personal: {html.escape(breakdown.personal_item_limit)}")
+    if breakdown.carry_on_limit:
+        lines.append(f"  - Carry-on: {html.escape(breakdown.carry_on_limit)}")
+    if breakdown.checked_bag_limit:
+        lines.append(f"  - Checked: {html.escape(breakdown.checked_bag_limit)}")
+    return lines
+
+
+def _format_return_free_limits_html(airline_name: str, breakdown: PriceBreakdown) -> list[str]:
+    if not breakdown.base_only_limit:
+        return _format_full_limits_html(airline_name, breakdown)
+    return [
+        f"<b>Size &amp; Weight Limits ({html.escape(airline_name)} - Free Base Fare):</b>",
+        f"  - Allowed: {html.escape(breakdown.base_only_limit)}",
+    ]
+
+
+def _format_full_limits_text(airline_name: str, breakdown: PriceBreakdown) -> list[str]:
+    if not (breakdown.personal_item_limit or breakdown.carry_on_limit or breakdown.checked_bag_limit):
+        return []
+    lines = [f"Size & Weight Limits ({airline_name}):"]
+    if breakdown.personal_item_limit:
+        lines.append(f"  - Personal: {breakdown.personal_item_limit}")
+    if breakdown.carry_on_limit:
+        lines.append(f"  - Carry-on: {breakdown.carry_on_limit}")
+    if breakdown.checked_bag_limit:
+        lines.append(f"  - Checked: {breakdown.checked_bag_limit}")
+    return lines
+
+
+def _format_return_free_limits_text(airline_name: str, breakdown: PriceBreakdown) -> list[str]:
+    if not breakdown.base_only_limit:
+        return _format_full_limits_text(airline_name, breakdown)
+    return [
+        f"Size & Weight Limits ({airline_name} - Free Base Fare):",
+        f"  - Allowed: {breakdown.base_only_limit}",
+    ]
 
 
 def get_highlight_badges(alert: DealAlert) -> list[str]:
@@ -160,6 +204,7 @@ def _format_combo_telegram_html(alert: DealAlert, badges: list[str]) -> str:
                 f"Route: {html.escape(o.origin)} ({html.escape(airport_display_name(o.origin))}) → {html.escape(o.destination)} ({html.escape(airport_display_name(o.destination))})",
                 f"Date: {html.escape(out_date)}  |  {html.escape(out_time)} ({html.escape(out_meta)})",
                 f"Base €{out_base:.2f} + Carry-on {carry_str} + Checked {checked_str} = €{out_sub:.2f}",
+                *_format_full_limits_html(out_airline, b),
                 "",
                 "",
                 "<b>2. Return (No Extra Baggage)</b>",
@@ -167,6 +212,11 @@ def _format_combo_telegram_html(alert: DealAlert, badges: list[str]) -> str:
                 f"Route: {html.escape(ro.origin)} ({html.escape(airport_display_name(ro.origin))}) → {html.escape(ro.destination)} ({html.escape(airport_display_name(ro.destination))})",
                 f"Date: {html.escape(ret_date)}  |  {html.escape(ret_time)} ({html.escape(_flight_meta(ret))})",
                 f"Base €{rb.base_fare_eur:.2f} + Extra Bags €0.00 = €{rb.true_total_eur:.2f}",
+                *(
+                    _format_return_free_limits_html(ret.canonical_airline_name, rb)
+                    if (rb.carry_on_fee_eur == 0 and rb.checked_bag_fee_eur == 0)
+                    else _format_full_limits_html(ret.canonical_airline_name, rb)
+                ),
             ]
         )
     else:
@@ -181,10 +231,12 @@ def _format_combo_telegram_html(alert: DealAlert, badges: list[str]) -> str:
                 f"Airline: {html.escape(w.canonical_airline_name)} ({html.escape(out_flights)})",
                 f"Route: {html.escape(o.origin)} ({html.escape(airport_display_name(o.origin))}) → {html.escape(o.destination)} ({html.escape(airport_display_name(o.destination))})",
                 f"Date: {html.escape(out_date)}  |  {html.escape(out_time)} ({html.escape(out_meta)})",
+                *_format_full_limits_html(w.canonical_airline_name, b),
                 "",
                 "<b>2. Return (No Extra Baggage)</b>",
                 f"Route: {html.escape(o.destination)} → {html.escape(o.origin)}",
                 f"Date: {html.escape(ret_date)}  |  {html.escape(ret_time)}",
+                *_format_return_free_limits_html(w.canonical_airline_name, b),
                 "",
                 "",
                 "<b>Price Breakdown</b>",
@@ -304,10 +356,16 @@ def format_telegram_html(alert: DealAlert) -> str:
         if savings:
             box.append(f"<i>{html.escape(savings[0])}</i>")
         lines.append(f"<blockquote>{'\n'.join(box)}</blockquote>")
+        limit_lines = _format_full_limits_html(w.canonical_airline_name, b)
+        if limit_lines:
+            lines.extend(["", *limit_lines])
         if len(savings) > 1:
             lines.extend(["", "<b>More Savings</b>", *[html.escape(s) for s in savings[1:]]])
     else:
         lines.append(f"<b>True Total: €{b.true_total_eur:.2f}</b>")
+        limit_lines = _format_full_limits_html(w.canonical_airline_name, b)
+        if limit_lines:
+            lines.extend(["", "", *limit_lines])
         if savings:
             lines.extend(["", "", "<b>Savings</b>", *[html.escape(s) for s in savings]])
 
@@ -355,19 +413,28 @@ def format_plain_text(alert: DealAlert) -> str:
         stay_str = f" ({w.stay_days} Day Stay)" if w.stay_days else ""
         out_flights = ", ".join(o.flight_numbers) if o.flight_numbers else o.airline_code
 
+        out_airline = w.canonical_airline_name if w.return_leg is None else o.airline_name
+        ret_limit_lines = (
+            _format_return_free_limits_text(ret.canonical_airline_name, rb)
+            if (rb.carry_on_fee_eur == 0 and rb.checked_bag_fee_eur == 0)
+            else _format_full_limits_text(ret.canonical_airline_name, rb)
+        )
+
         lines = [
             *prefix_lines,
             f"MILAN <-> EGYPT TRIP DEAL{stay_str} ({_trigger_badge(alert)} | 2 One-Way Tickets)",
             "",
             "1. Outbound (With Carry-on + Checked Bag)",
-            f"Airline: {o.airline_name} ({out_flights})",
+            f"Airline: {out_airline} ({out_flights})",
             f"Route: {o.origin} -> {o.destination} | Date: {travel_date} | {travel_time}",
             f"Subtotal: EUR {out_sub:.2f} (Base EUR {out_base:.2f} + Carry-on EUR {b.carry_on_fee_eur:.2f} + Checked EUR {b.checked_bag_fee_eur:.2f})",
+            *_format_full_limits_text(out_airline, b),
             "",
             "2. Return (No Extra Baggage)",
             f"Airline: {ret.canonical_airline_name}",
             f"Route: {ro.origin} -> {ro.destination} | Date: {ret_date} | {ret_time}",
             f"Subtotal: EUR {rb.true_total_eur:.2f} (Base EUR {rb.base_fare_eur:.2f} + Extra Bags EUR 0.00)",
+            *ret_limit_lines,
             "",
             f"Combined True Total: EUR {b.true_total_eur:.2f}",
         ]
@@ -415,6 +482,11 @@ def format_plain_text(alert: DealAlert) -> str:
             f"True Total: EUR {b.true_total_eur:.2f}",
         ]
     )
+    limit_lines = _format_full_limits_text(w.canonical_airline_name, b)
+    if limit_lines:
+        lines.extend(["", *limit_lines])
+        if w.booking_strategy == "round_trip_same_airline" and b.base_only_limit:
+            lines.append(f"  - Return Free Base Fare: {b.base_only_limit}")
 
     savings = _savings_lines(alert)
     if savings:

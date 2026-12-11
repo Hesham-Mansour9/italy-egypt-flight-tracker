@@ -15,6 +15,11 @@ airlines:
       carry_on_dims: "55x40x20 cm"
       checked_bags: 1
       checked_max_kg: 23
+    limits:
+      personal_item: "40x30x15 cm handbag/laptop (under seat)"
+      carry_on: "55x40x20 cm, max 8 kg"
+      checked_dims: "158 cm (L+W+H)"
+      base_only_summary: "Carry-on 55x40x20 cm (max 8 kg) + Personal 40x30x15 cm + Checked 158 cm (max 23 kg included)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0
@@ -40,6 +45,11 @@ airlines:
       carry_on_dims: "56x36x23 cm"
       checked_bags: 1
       checked_max_kg: 30
+    limits:
+      personal_item: "40x30x15 cm laptop/handbag, max 3 kg"
+      carry_on: "56x36x23 cm, max 7 kg"
+      checked_dims: "158 cm (L+W+H)"
+      base_only_summary: "Carry-on 56x36x23 cm (max 7 kg) + Personal 40x30x15 cm (max 3 kg) + Checked 158 cm (max 30 kg included)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0
@@ -67,6 +77,11 @@ airlines:
       carry_on_dims: "55x35x25 cm"
       checked_bags: 0
       checked_max_kg: 23
+    limits:
+      personal_item: "45x36x20 cm (under seat)"
+      carry_on: "55x35x25 cm, max 8 kg"
+      checked_dims: "158 cm (L+W+H)"
+      base_only_summary: "Carry-on 55x35x25 cm (max 8 kg) + Personal 45x36x20 cm (no checked bag on Light fare)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0
@@ -93,6 +108,11 @@ airlines:
       carry_on_dims: "55x40x20 cm"
       checked_bags: 0
       checked_max_kg: 23
+    limits:
+      personal_item: "40x30x20 cm (under seat)"
+      carry_on: "55x40x20 cm, max 8 kg"
+      checked_dims: "158 cm (L+W+H)"
+      base_only_summary: "Carry-on 55x40x20 cm (max 8 kg) + Personal 40x30x20 cm (no checked bag on Promo fare)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0
@@ -118,6 +138,11 @@ airlines:
       carry_on_dims: "40x30x20 cm (under-seat only)"
       checked_bags: 0
       checked_max_kg: 0
+    limits:
+      personal_item: "40x30x20 cm, max 10 kg (under seat)"
+      carry_on: "55x40x23 cm, max 10 kg (WIZZ Priority)"
+      checked_dims: "149x119x171 cm"
+      base_only_summary: "Under-seat personal bag only: 40x30x20 cm, max 10 kg (no cabin trolley, no checked bag)"
     carry_on_fee_eur:
       low: 21.0
       shoulder: 28.0
@@ -148,6 +173,11 @@ airlines:
       carry_on_dims: "45x36x20 cm (under-seat only)"
       checked_bags: 0
       checked_max_kg: 0
+    limits:
+      personal_item: "45x36x20 cm, max 15 kg (under seat)"
+      carry_on: "56x45x25 cm, max 15 kg (Large cabin bag)"
+      checked_dims: "275 cm (L+W+H)"
+      base_only_summary: "Under-seat personal bag only: 45x36x20 cm, max 15 kg (no cabin trolley, no checked bag)"
     carry_on_fee_eur:
       low: 26.0
       shoulder: 32.0
@@ -177,6 +207,11 @@ airlines:
       carry_on_dims: "55x40x23 cm"
       checked_bags: 1
       checked_max_kg: 23
+    limits:
+      personal_item: "40x30x15 cm handbag/laptop (under seat)"
+      carry_on: "55x40x23 cm, max 7 kg"
+      checked_dims: "158 cm (L+W+H)"
+      base_only_summary: "Carry-on 55x40x23 cm (max 7 kg) + Personal 40x30x15 cm + Checked 158 cm (max 23 kg on Standard fare)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0
@@ -201,6 +236,12 @@ airlines:
       carry_on_dims: "55x40x20 cm"
       checked_bags: 0
       checked_max_kg: 0
+    limits:
+      personal_item: "25x33x20 cm (shared 10 kg combined cabin limit)"
+      carry_on: "55x40x20 cm (max 10 kg combined with personal item)"
+      checked_dims: "158 cm (L+W+H)"
+      checked_max_per_piece_kg: 32
+      base_only_summary: "Carry-on 55x40x20 cm + Personal 25x33x20 cm, max 10 kg combined total (no checked bag)"
     carry_on_fee_eur:
       low: 0.0
       shoulder: 0.0

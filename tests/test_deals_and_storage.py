@@ -31,7 +31,12 @@ def _make_offer(code: str, name: str, base: float, origin: str = "MXP", dest: st
 
 
 def test_true_total_ranking_reverses_naive_base_fare_order(tmp_path: Path) -> None:
-    settings = Settings(db_path=str(tmp_path / "test.db"), target_budget_eur=130.0)
+    settings = Settings(
+        _env_file=None,
+        db_path=str(tmp_path / "test.db"),
+        destinations="CAI,SPX,ALY",
+        target_budget_eur=130.0,
+    )
     offers = [
         # Naive cheapest base fare (€95), but Wizz Air adds €28 + €54 = €177 True Total!
         _make_offer("W4", "Wizz Air Malta", 95.0, origin="BGY", dest="SPX"),
@@ -50,7 +55,9 @@ def test_budget_alert_deduplication_and_staircase_drop_triggers(tmp_path: Path) 
     db = tmp_path / "deals.db"
     storage = FlightTrackerStorage(db)
     settings = Settings(
+        _env_file=None,
         db_path=str(db),
+        destinations="CAI,SPX,ALY",
         target_budget_eur=130.0,
         min_price_drop_eur=10.0,
         alert_cooldown_hours=12,
@@ -108,9 +115,11 @@ def test_budget_alert_deduplication_and_staircase_drop_triggers(tmp_path: Path) 
 
 
 def test_rolling_date_window_starts_next_day_and_rotates_full_coverage() -> None:
-    # Default scans all 45 days (+1..+45) in a single run
+    # Default scans all 45 days (+1..+45) in a single run, CAI-only outbound, any-Egypt return
     settings = Settings(_env_file=None)
     assert settings.origin_list == ["MXP", "BGY", "LIN"]
+    assert settings.destination_list == ["CAI"]
+    assert settings.return_origin_list == ["CAI", "SPX", "ALY", "SSH", "HRG"]
     assert settings.lookahead_days_start == 1
     assert settings.lookahead_days_end == 45
     assert settings.max_dates_per_run == 45

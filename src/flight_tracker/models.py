@@ -63,6 +63,10 @@ class PriceBreakdown(BaseModel):
     checked_bag_fee_eur: float = 0.0
     checked_bag_note: str = "Included"
     checked_allowance_kg: int = 0
+    personal_item_limit: str = ""
+    carry_on_limit: str = ""
+    checked_bag_limit: str = ""
+    base_only_limit: str = ""
     true_total_eur: float
     fee_source: FeeSource = "airline_tariff_rulebook"
     season_tier: str = "shoulder"

@@ -174,3 +174,27 @@ def test_round_trip_doubles_unbundled_fees_and_live_api_fee_takes_precedence() -
     )
     assert live_override.breakdown.fee_source == "live_api"
     assert live_override.true_total_eur == pytest.approx(96.0)
+
+
+def test_all_eight_airlines_populate_size_and_weight_limits() -> None:
+    carriers = [
+        ("MS", "EgyptAir"),
+        ("NP", "Nile Air"),
+        ("AZ", "ITA Airways"),
+        ("NO", "Neos"),
+        ("W4", "Wizz Air"),
+        ("U2", "easyJet"),
+        ("SM", "Air Cairo"),
+        ("E5", "Air Arabia Egypt"),
+    ]
+    for code, name in carriers:
+        norm = normalize_offer(_offer(code, name, 100.0), STD_REQ, RULES_PATH, scan_date=SCAN_DATE)
+        b = norm.breakdown
+        assert b.personal_item_limit, f"{code} missing personal_item_limit"
+        assert "cm" in b.personal_item_limit
+        assert b.carry_on_limit, f"{code} missing carry_on_limit"
+        assert "cm" in b.carry_on_limit and "kg" in b.carry_on_limit
+        assert b.checked_bag_limit, f"{code} missing checked_bag_limit"
+        assert "cm" in b.checked_bag_limit and "kg" in b.checked_bag_limit
+        assert b.base_only_limit, f"{code} missing base_only_limit"
+        assert "cm" in b.base_only_limit and "kg" in b.base_only_limit

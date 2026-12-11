@@ -264,3 +264,54 @@ def test_catchy_highlight_shape_for_under_200_and_heavy_checked_bag() -> None:
     assert "SPECIAL DEAL: 32KG CHECKED BAG" in html_heavy
     assert "<blockquote>" in html_heavy
     assert ntfy.build_payload(heavy_alert)["priority"] == 5
+
+
+def test_cai_only_outbound_with_any_egypt_airport_return_and_limits_formatting() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.destination_list == ["CAI"]
+    assert settings.return_origin_list == ["CAI", "SPX", "ALY", "SSH", "HRG"]
+
+    outbound_raw = [
+        _ow("W4", "Wizz Air", "MXP", "SPX", "2027-01-19", "06:25", "11:15", 35.0),
+        _ow("E5", "Air Arabia Egypt", "BGY", "ALY", "2027-01-19", "13:45", "18:20", 65.0),
+        _ow("NP", "Nile Air", "BGY", "CAI", "2027-01-19", "15:50", "20:35", 127.0),
+    ]
+    return_raw = [
+        _ow("W4", "Wizz Air", "SPX", "MXP", "2027-01-21", "18:10", "21:25", 70.0),
+        _ow("E5", "Air Arabia Egypt", "ALY", "BGY", "2027-01-21", "19:15", "22:15", 82.0),
+        _ow("NO", "Neos", "SSH", "MXP", "2027-01-21", "14:00", "17:50", 92.0),
+        _ow("U2", "easyJet", "HRG", "MXP", "2027-01-21", "15:00", "19:00", 88.0),
+        _ow("MS", "EgyptAir", "CAI", "MXP", "2027-01-21", "09:40", "13:05", 150.0),
+    ]
+
+    ranked = build_short_stay_offers_by_date(outbound_raw, return_raw, [], settings, scan_date=SCAN_DATE)["2027-01-19"]
+    assert len(ranked) == 5
+    assert all(item.offer.destination == "CAI" for item in ranked)
+    ret_origins_seen = {item.return_leg.offer.origin for item in ranked if item.return_leg}
+    assert ret_origins_seen == {"SPX", "ALY", "SSH", "HRG", "CAI"}
+
+    winner = ranked[0]
+    assert winner.offer.origin == "BGY"
+    assert winner.offer.destination == "CAI"
+    assert winner.return_leg is not None
+    assert winner.return_leg.offer.origin == "SPX"
+    assert winner.true_total_eur == pytest.approx(197.0)
+
+    alert = DealAlert(
+        deal_key="short_stay:2027-01-19",
+        winner=winner,
+        trigger_reasons=["below_target_budget"],
+    )
+    html_msg = format_telegram_html(alert)
+    plain_msg = format_plain_text(alert)
+
+    assert "BGY (Milan Bergamo) → CAI (Cairo Intl)" in html_msg
+    assert "56x36x23 cm, max 7 kg" in html_msg
+    assert "158 cm (L+W+H), max 30 kg" in html_msg
+    assert "Size &amp; Weight Limits (Wizz Air - Free Base Fare):" in html_msg
+    assert "40x30x20 cm, max 10 kg" in html_msg
+    assert "56x36x23 cm, max 7 kg" in plain_msg
+    assert "40x30x20 cm, max 10 kg" in plain_msg
+    for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
+        assert emoji not in html_msg
+        assert emoji not in plain_msg

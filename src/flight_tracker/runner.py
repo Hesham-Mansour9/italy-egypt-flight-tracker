@@ -142,7 +142,7 @@ def run_scan(
     def _run_batch(requests: list[SearchRequest]) -> list[RawFlightOffer]:
         collected: list[RawFlightOffer] = []
         if active_provider.name == "google_flights_direct" and len(requests) > 1:
-            with ThreadPoolExecutor(max_workers=min(6, len(requests))) as pool:
+            with ThreadPoolExecutor(max_workers=min(3, len(requests))) as pool:
                 futures = [pool.submit(active_provider.search_flights, r) for r in requests]
                 for fut in as_completed(futures):
                     collected.extend(fut.result())
@@ -183,7 +183,7 @@ def run_scan(
         ]
         ret_requests = [
             SearchRequest(
-                origins=settings.destination_list,
+                origins=settings.return_origin_list,
                 destinations=settings.origin_list,
                 outbound_date=ret_d,
                 trip_type="one_way",

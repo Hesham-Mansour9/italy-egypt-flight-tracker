@@ -30,7 +30,8 @@ class Settings(BaseSettings):
 
     # Route & Airports
     origins: str = "MXP,BGY,LIN"
-    destinations: str = "CAI,SPX,ALY"
+    destinations: str = "CAI"
+    return_origins: str = "CAI,SPX,ALY,SSH,HRG"
     include_red_sea_hubs: bool = False
     trip_type: TripType = "short_stay_combo"
     date_from: str = ""
@@ -103,7 +104,17 @@ class Settings(BaseSettings):
             for hub in RED_SEA_HUBS:
                 if hub not in dests:
                     dests.append(hub)
-        return dests
+        return list(dict.fromkeys(dests))
+
+    @property
+    def return_origin_list(self) -> list[str]:
+        raw_codes = _parse_csv(self.return_origins) if self.return_origins.strip() else []
+        origins = [canonical_airport(code) for code in raw_codes] if raw_codes else list(self.destination_list)
+        if self.include_red_sea_hubs:
+            for hub in RED_SEA_HUBS:
+                if hub not in origins:
+                    origins.append(hub)
+        return list(dict.fromkeys(origins))
 
     @property
     def baggage_requirement(self) -> BaggageRequirement:

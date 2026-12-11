@@ -128,6 +128,7 @@ def _combine_two_one_ways(
 
     combined_raw = out_raw.model_copy(
         update={
+            "airline_name": out_item.canonical_airline_name,
             "trip_type": "short_stay_combo",
             "return_date": ret_raw.outbound_date,
             "return_departure_dt": ret_raw.departure_dt,
@@ -143,6 +144,10 @@ def _combine_two_one_ways(
         checked_bag_fee_eur=round(out_b.checked_bag_fee_eur + ret_b.checked_bag_fee_eur, 2),
         checked_bag_note=out_b.checked_bag_note,
         checked_allowance_kg=out_b.checked_allowance_kg,
+        personal_item_limit=out_b.personal_item_limit,
+        carry_on_limit=out_b.carry_on_limit,
+        checked_bag_limit=out_b.checked_bag_limit,
+        base_only_limit=out_b.base_only_limit,
         true_total_eur=round(out_b.true_total_eur + ret_b.true_total_eur, 2),
         fee_source=out_b.fee_source,
         season_tier=out_b.season_tier,
@@ -171,20 +176,21 @@ def build_short_stay_offers_by_date(
 ) -> dict[str, list[NormalizedFlightOffer]]:
     """Pair outbound (with bags) + return (no extra bags) across 1-7d stays and rank against RTs."""
     milan_origins = set(settings.origin_list)
-    egypt_dests = set(settings.destination_list)
+    outbound_egypt_dests = set(settings.destination_list)
+    return_egypt_origins = set(settings.return_origin_list)
 
     norm_out = _normalize_pool(
         outbound_raw,
         settings,
         allowed_origins=milan_origins,
-        allowed_dests=egypt_dests,
+        allowed_dests=outbound_egypt_dests,
         is_return_leg=False,
         scan_date=scan_date,
     )
     norm_ret = _normalize_pool(
         return_raw,
         settings,
-        allowed_origins=egypt_dests,
+        allowed_origins=return_egypt_origins,
         allowed_dests=milan_origins,
         is_return_leg=True,
         scan_date=scan_date,
@@ -193,7 +199,7 @@ def build_short_stay_offers_by_date(
         round_trip_raw,
         settings,
         allowed_origins=milan_origins,
-        allowed_dests=egypt_dests,
+        allowed_dests=outbound_egypt_dests,
         is_return_leg=False,
         scan_date=scan_date,
         include_return_bags=settings.return_extra_baggage,
