@@ -7,6 +7,7 @@ from .formatter import (
     format_heartbeat_telegram_html,
     format_plain_text,
     format_telegram_html,
+    format_zero_offers_warning_html,
 )
 from .ntfy import NtfyNotifier
 from .telegram import TelegramNotifier
@@ -20,4 +21,5 @@ __all__ = [
     "format_heartbeat_telegram_html",
     "format_plain_text",
     "format_telegram_html",
+    "format_zero_offers_warning_html",
 ]

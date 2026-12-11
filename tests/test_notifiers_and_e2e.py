@@ -195,6 +195,7 @@ def test_daily_heartbeat_sends_silently_once_per_utc_day(tmp_path: Path, monkeyp
         max_dates_per_run=1,
         target_budget_eur=230.0,
         daily_heartbeat_enabled=True,
+        heartbeat_interval_hours=6,
         daily_heartbeat_hour_utc=current_hour,
         provider_mode="mock",
     )
@@ -210,12 +211,13 @@ def test_daily_heartbeat_sends_silently_once_per_utc_day(tmp_path: Path, monkeyp
     assert len(tg.raw_messages) == 1
     hb_html, silent = tg.raw_messages[0]
     assert silent is True
-    assert "DAILY TRACKER STATUS — ACTIVE" in hb_html
+    assert "TRACKER STATUS — ACTIVE" in hb_html
+    assert "6h status check-in" in hb_html
     assert "Top 1 Live Options Right Now" in hb_html
     for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
         assert emoji not in hb_html
 
-    # Second scan on the same UTC day must NOT send a duplicate heartbeat
+    # Second scan within the 6-hour interval must NOT send a duplicate heartbeat
     run_scan(
         settings=settings,
         storage=storage,
@@ -226,8 +228,78 @@ def test_daily_heartbeat_sends_silently_once_per_utc_day(tmp_path: Path, monkeyp
     )
     assert len(tg.raw_messages) == 1
 
-    direct_html = format_heartbeat_telegram_html(45, len(s1.evaluations), 1, [], 230.0, 250.0)
+    direct_html = format_heartbeat_telegram_html(45, len(s1.evaluations), 1, [], 230.0, 250.0, interval_hours=6)
     assert "Dates Checked: 45 upcoming days" in direct_html
+
+
+def test_zero_offers_warning_sends_audible_telegram_alert_with_cooldown(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("NTFY_TOPIC", raising=False)
+    from flight_tracker.providers.base import FlightProvider, SearchRequest
+
+    class _EmptyProvider(FlightProvider):
+        name = "google_flights_direct"
+
+        def is_configured(self) -> bool:
+            return True
+
+        def search_flights(self, request: SearchRequest):
+            return []
+
+    class _RecordingTelegram:
+        def __init__(self) -> None:
+            self.raw_messages: list[tuple[str, bool]] = []
+
+        def is_configured(self) -> bool:
+            return True
+
+        def send_alert(self, alert) -> None:
+            pass
+
+        def send_raw_message(self, html_text: str, disable_notification: bool = False) -> dict:
+            self.raw_messages.append((html_text, disable_notification))
+            return {"ok": True}
+
+    db = tmp_path / "zero.db"
+    storage = FlightTrackerStorage(db)
+    tg = _RecordingTelegram()
+    dispatcher = NotificationDispatcher(telegram=tg, email=_StubEmail())  # type: ignore[arg-type]
+    settings = Settings(
+        _env_file=None,
+        db_path=str(db),
+        trip_type="short_stay_combo",
+        date_from="2027-01-19",
+        date_to="2027-01-19",
+        max_dates_per_run=1,
+        daily_heartbeat_enabled=True,
+        heartbeat_interval_hours=6,
+        zero_offers_alert_enabled=True,
+    )
+
+    run_scan(
+        settings=settings,
+        storage=storage,
+        provider=_EmptyProvider(),
+        dispatcher=dispatcher,
+        dry_run=False,
+        reference_today=date(2026, 12, 10),
+    )
+    assert len(tg.raw_messages) == 1
+    warn_html, silent = tg.raw_messages[0]
+    assert silent is False
+    assert "TRACKER WARNING — ZERO FLIGHTS RETURNED" in warn_html
+    for emoji in ("🔥", "✈️", "📍", "🕒", "🔄", "💶", "💰", "⚠️", "🔗"):
+        assert emoji not in warn_html
+
+    # Repeat empty scan within 2h cooldown must NOT spam duplicate warnings
+    run_scan(
+        settings=settings,
+        storage=storage,
+        provider=_EmptyProvider(),
+        dispatcher=dispatcher,
+        dry_run=False,
+        reference_today=date(2026, 12, 10),
+    )
+    assert len(tg.raw_messages) == 1
 
 
 def test_github_watchdog_should_dispatch_fallback() -> None:

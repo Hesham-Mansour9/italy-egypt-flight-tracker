@@ -511,12 +511,13 @@ def format_heartbeat_telegram_html(
     top_deals: list[tuple[str, NormalizedFlightOffer]],
     target_budget_eur: float,
     max_drop_cap_eur: float,
+    interval_hours: int = 6,
 ) -> str:
-    """Render clean, emoji-free daily status heartbeat confirming 24/7 automatic scans are healthy."""
+    """Render clean, emoji-free periodic status heartbeat confirming 24/7 automatic scans are healthy."""
     drop_label = f"€{max_drop_cap_eur:.2f}" if max_drop_cap_eur > 0 else "No Cap"
     lines = [
-        "<b>DAILY TRACKER STATUS — ACTIVE</b>",
-        "<i>Automatic scanner is running normally (24/7)</i>",
+        "<b>TRACKER STATUS — ACTIVE</b>",
+        f"<i>Automatic scanner is running normally (every 15m | {interval_hours}h status check-in)</i>",
         "",
         "<b>Last Scan Summary</b>",
         f"Dates Checked: {dates_count} upcoming days",
@@ -543,3 +544,15 @@ def format_heartbeat_telegram_html(
                     f"{html.escape(o.origin)}→{html.escape(o.destination)} ({html.escape(item.canonical_airline_name)}, {html.escape(o.outbound_date)})"
                 )
     return "\n".join(lines)
+
+
+def format_zero_offers_warning_html(provider_name: str, dates_count: int) -> str:
+    """Render clean, emoji-free warning card when a live scan unexpectedly returns zero flight offers."""
+    return "\n".join(
+        [
+            "<b>TRACKER WARNING — ZERO FLIGHTS RETURNED</b>",
+            f"<i>Provider '{html.escape(provider_name)}' returned 0 offers across {dates_count} dates</i>",
+            "",
+            "Automatic retry will run on the next 15-minute cycle. If this warning repeats, check GitHub Actions logs.",
+        ]
+    )

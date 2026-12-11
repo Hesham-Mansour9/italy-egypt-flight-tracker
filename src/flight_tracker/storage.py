@@ -219,6 +219,22 @@ class FlightTrackerStorage:
             ).fetchone()
         return row is not None
 
+    def has_recent_heartbeat(self, interval_hours: int) -> bool:
+        if interval_hours <= 0:
+            return False
+        window_minutes = max(1, interval_hours * 60 - 2)
+        cutoff = (_utcnow() - timedelta(minutes=window_minutes)).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM sent_alerts
+                WHERE trigger_reason = 'daily_heartbeat' AND sent_at >= ?
+                LIMIT 1
+                """,
+                (cutoff,),
+            ).fetchone()
+        return row is not None
+
     def record_sent_alert(
         self,
         fingerprint: str,

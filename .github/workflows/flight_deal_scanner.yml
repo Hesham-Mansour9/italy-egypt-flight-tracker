@@ -106,7 +106,9 @@ jobs:
           MAX_DROP_ALERT_PRICE_EUR: ${{ vars.MAX_DROP_ALERT_PRICE_EUR || '250.0' }}
           ALERT_COOLDOWN_HOURS: ${{ vars.ALERT_COOLDOWN_HOURS || '12' }}
           DAILY_HEARTBEAT_ENABLED: ${{ vars.DAILY_HEARTBEAT_ENABLED || 'true' }}
+          HEARTBEAT_INTERVAL_HOURS: ${{ vars.HEARTBEAT_INTERVAL_HOURS || '6' }}
           DAILY_HEARTBEAT_HOUR_UTC: ${{ vars.DAILY_HEARTBEAT_HOUR_UTC || '7' }}
+          ZERO_OFFERS_ALERT_ENABLED: ${{ vars.ZERO_OFFERS_ALERT_ENABLED || 'true' }}
           PROVIDER_MODE: ${{ inputs.provider_mode || vars.PROVIDER_MODE || 'auto' }}
           SERPAPI_DAILY_LIMIT: ${{ vars.SERPAPI_DAILY_LIMIT || '8' }}
           SERPAPI_MONTHLY_LIMIT: ${{ vars.SERPAPI_MONTHLY_LIMIT || '200' }}
@@ -120,6 +122,47 @@ jobs:
             EXTRA_FLAGS="$EXTRA_FLAGS --force-heartbeat"
           fi
           python -m flight_tracker.cli scan $EXTRA_FLAGS
+
+      - name: Notify Telegram immediately on workflow crash
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          run_url = os.environ.get("RUN_URL", "").strip()
+          if token and chat_id:
+              text = (
+                  "<b>TRACKER ERROR — WORKFLOW FAILED</b>\n\n"
+                  "A 15-minute GitHub Actions flight scan crashed.\n"
+                  f'<a href="{run_url}">Open Failed Workflow Run Logs</a>'
+              )
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=json.dumps(
+                      {
+                          "chat_id": chat_id,
+                          "text": text,
+                          "parse_mode": "HTML",
+                          "disable_web_page_preview": True,
+                          "disable_notification": False,
+                      }
+                  ).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  urllib.request.urlopen(req, timeout=15).read()
+              except Exception as exc:
+                  print(f"Telegram failure alert error: {exc}")
+          PY
 
       - name: Save updated SQLite price history & quota ledger
         if: always()

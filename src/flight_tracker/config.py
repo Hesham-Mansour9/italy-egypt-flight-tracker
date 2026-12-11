@@ -81,7 +81,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     daily_heartbeat_enabled: bool = False
+    heartbeat_interval_hours: int = Field(default=6, ge=1, le=24)
     daily_heartbeat_hour_utc: int = Field(default=7, ge=0, le=23)
+    zero_offers_alert_enabled: bool = True
     ntfy_topic: str = ""
     ntfy_base_url: str = "https://ntfy.sh"
     smtp_host: str = "smtp.gmail.com"

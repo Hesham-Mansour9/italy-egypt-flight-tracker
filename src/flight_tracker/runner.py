@@ -18,6 +18,7 @@ from .notifiers import (
     SmtpEmailNotifier,
     TelegramNotifier,
     format_heartbeat_telegram_html,
+    format_zero_offers_warning_html,
 )
 from .providers import (
     DirectGoogleFlightsProvider,
@@ -125,6 +126,43 @@ def resolve_provider(
     )
 
 
+def _maybe_warn_zero_offers(
+    settings: Settings,
+    store: FlightTrackerStorage,
+    active_dispatcher: NotificationDispatcher,
+    provider_name: str,
+    dates_count: int,
+    raw_offer_count: int,
+    dry_run: bool,
+) -> None:
+    """Send an immediate audible Telegram warning if a scan returns 0 offers (capped once per 2h)."""
+    if dry_run or not settings.zero_offers_alert_enabled:
+        return
+    if dates_count <= 0 or raw_offer_count > 0:
+        return
+    tg = getattr(active_dispatcher, "telegram", None)
+    if tg is None or not tg.is_configured() or not hasattr(tg, "send_raw_message"):
+        return
+
+    warn_key = "health_warning:zero_offers"
+    if store.has_recent_alert(warn_key, cooldown_hours=2):
+        return
+
+    html_msg = format_zero_offers_warning_html(provider_name=provider_name, dates_count=dates_count)
+    try:
+        tg.send_raw_message(html_msg, disable_notification=False)
+        store.record_sent_alert(
+            fingerprint=warn_key,
+            deal_key=warn_key,
+            true_total_eur=0.0,
+            trigger_reason="zero_offers_warning",
+            channel="telegram",
+        )
+        logger.warning("Sent zero-offers Telegram health warning (%s).", provider_name)
+    except Exception as exc:
+        logger.warning("Failed to send zero-offers Telegram health warning: %s", exc)
+
+
 def _maybe_send_daily_heartbeat(
     settings: Settings,
     store: FlightTrackerStorage,
@@ -136,22 +174,26 @@ def _maybe_send_daily_heartbeat(
     dry_run: bool,
     force_heartbeat: bool,
 ) -> None:
-    """Send at most one silent Telegram status message per UTC day so the user knows scanning is active."""
+    """Send a silent Telegram status check-in every `heartbeat_interval_hours` (default 6h)."""
     if dry_run:
         return
     if not (force_heartbeat or settings.daily_heartbeat_enabled):
+        return
+    if raw_offer_count == 0 and not force_heartbeat:
         return
     tg = getattr(active_dispatcher, "telegram", None)
     if tg is None or not tg.is_configured() or not hasattr(tg, "send_raw_message"):
         return
 
     now_utc = datetime.now(timezone.utc)
-    if not force_heartbeat and now_utc.hour < settings.daily_heartbeat_hour_utc:
-        return
+    interval_h = settings.heartbeat_interval_hours
+    if not force_heartbeat:
+        if interval_h >= 24 and now_utc.hour < settings.daily_heartbeat_hour_utc:
+            return
+        if store.has_recent_heartbeat(interval_hours=interval_h):
+            return
 
-    hb_key = f"heartbeat:{now_utc.date().isoformat()}"
-    if not force_heartbeat and store.has_recent_alert(hb_key, cooldown_hours=24):
-        return
+    hb_key = f"heartbeat:{now_utc.strftime('%Y-%m-%dT%H')}"
 
     best_candidates = [
         (ev.deal_key, ev.ranked_offers[0])
@@ -168,6 +210,7 @@ def _maybe_send_daily_heartbeat(
         top_deals=top_deals,
         target_budget_eur=settings.target_budget_eur,
         max_drop_cap_eur=settings.max_drop_alert_price_eur,
+        interval_hours=interval_h,
     )
     try:
         tg.send_raw_message(html_msg, disable_notification=not force_heartbeat)
@@ -178,9 +221,9 @@ def _maybe_send_daily_heartbeat(
             trigger_reason="daily_heartbeat",
             channel="telegram",
         )
-        logger.info("Sent daily Telegram status heartbeat (%s).", hb_key)
+        logger.info("Sent periodic Telegram status heartbeat (%s, interval=%sh).", hb_key, interval_h)
     except Exception as exc:
-        logger.warning("Failed to send daily Telegram status heartbeat: %s", exc)
+        logger.warning("Failed to send periodic Telegram status heartbeat: %s", exc)
 
 
 def run_scan(
@@ -313,6 +356,15 @@ def run_scan(
                         trigger_reason=",".join(evaluation.alert.trigger_reasons),
                         channel=",".join(channels),
                     )
+        _maybe_warn_zero_offers(
+            settings=settings,
+            store=store,
+            active_dispatcher=active_dispatcher,
+            provider_name=active_provider.name,
+            dates_count=len(date_pairs),
+            raw_offer_count=len(all_raw),
+            dry_run=dry_run,
+        )
         _maybe_send_daily_heartbeat(
             settings=settings,
             store=store,
@@ -378,6 +430,15 @@ def run_scan(
                     channel=",".join(channels),
                 )
 
+    _maybe_warn_zero_offers(
+        settings=settings,
+        store=store,
+        active_dispatcher=active_dispatcher,
+        provider_name=active_provider.name,
+        dates_count=len(date_pairs),
+        raw_offer_count=len(all_raw),
+        dry_run=dry_run,
+    )
     _maybe_send_daily_heartbeat(
         settings=settings,
         store=store,
