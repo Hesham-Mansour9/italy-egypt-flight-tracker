@@ -152,12 +152,19 @@ def evaluate_deals_for_key(
         elif (record.last_alerted_price_eur - winner.true_total_eur) >= settings.min_price_drop_eur:
             trigger_reasons.append("below_target_budget")
 
-    # Rule 2: Beats previously recorded lowest price by >= min_price_drop_eur
-    if record is not None:
+    # Rule 2: Beats previously recorded lowest price by >= min_price_drop_eur (only if within drop cap)
+    within_drop_cap = (
+        settings.max_drop_alert_price_eur <= 0
+        or winner.true_total_eur <= settings.max_drop_alert_price_eur
+    )
+    would_beat_prev_low = (
+        record is not None
+        and round(record.reference_low_eur - winner.true_total_eur, 2) >= settings.min_price_drop_eur
+    )
+    if record is not None and within_drop_cap and would_beat_prev_low:
         delta = round(record.reference_low_eur - winner.true_total_eur, 2)
-        if delta >= settings.min_price_drop_eur:
-            trigger_reasons.append("beats_previous_lowest")
-            price_drop = delta
+        trigger_reasons.append("beats_previous_lowest")
+        price_drop = delta
 
     if not trigger_reasons:
         if not dry_run:
@@ -179,10 +186,15 @@ def evaluate_deals_for_key(
                     best_airline=winner.canonical_airline_name if improved else record.best_airline,
                     best_route=winner.route_label if improved else record.best_route,
                 )
+        suppressed = (
+            "above_drop_price_cap"
+            if (would_beat_prev_low and not within_drop_cap)
+            else "above_budget_and_no_significant_drop"
+        )
         return DealEvaluation(
             deal_key=deal_key,
             ranked_offers=ranked_offers,
-            suppressed_reason="above_budget_and_no_significant_drop",
+            suppressed_reason=suppressed,
         )
 
     next_distinct, cheapest_full_service = _find_competitors(ranked_offers)

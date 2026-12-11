@@ -144,3 +144,34 @@ def test_rolling_date_window_starts_next_day_and_rotates_full_coverage() -> None
     assert len(all_covered) == 45
     assert min(all_covered) == "2026-12-11"
     assert max(all_covered) == "2027-01-24"
+
+
+def test_price_drop_cap_suppresses_expensive_drops_until_price_is_reasonable(tmp_path: Path) -> None:
+    db = tmp_path / "cap.db"
+    storage = FlightTrackerStorage(db)
+    settings = Settings(
+        _env_file=None,
+        db_path=str(db),
+        target_budget_eur=230.0,
+        min_price_drop_eur=10.0,
+        max_drop_alert_price_eur=250.0,
+    )
+    deal_key = f"short_stay:{OUTBOUND}"
+
+    # 1. Baseline €420 -> no alert
+    r1 = rank_and_filter_offers([_make_offer("MS", "EgyptAir", 420.0)], settings, scan_date=SCAN_DATE)
+    ev1 = evaluate_deals_for_key(deal_key, r1, settings, storage)
+    assert ev1.alert is None
+
+    # 2. Big drop to €350, still above €250 cap -> suppressed!
+    r2 = rank_and_filter_offers([_make_offer("MS", "EgyptAir", 350.0)], settings, scan_date=SCAN_DATE)
+    ev2 = evaluate_deals_for_key(deal_key, r2, settings, storage)
+    assert ev2.alert is None
+    assert ev2.suppressed_reason == "above_drop_price_cap"
+
+    # 3. Drops to €245 (<= €250 cap, still > €230 target budget) -> fires Rule 2 drop alert!
+    r3 = rank_and_filter_offers([_make_offer("MS", "EgyptAir", 245.0)], settings, scan_date=SCAN_DATE)
+    ev3 = evaluate_deals_for_key(deal_key, r3, settings, storage)
+    assert ev3.alert is not None
+    assert ev3.alert.trigger_reasons == ["beats_previous_lowest"]
+    assert ev3.alert.price_drop_eur == pytest.approx(175.0)
