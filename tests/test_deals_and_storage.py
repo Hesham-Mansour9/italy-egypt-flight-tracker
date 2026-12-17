@@ -175,3 +175,18 @@ def test_price_drop_cap_suppresses_expensive_drops_until_price_is_reasonable(tmp
     assert ev3.alert is not None
     assert ev3.alert.trigger_reasons == ["beats_previous_lowest"]
     assert ev3.alert.price_drop_eur == pytest.approx(175.0)
+
+
+def test_storage_prune_old_data_deletes_expired_cache_and_history(tmp_path: Path) -> None:
+    db = tmp_path / "prune.db"
+    storage = FlightTrackerStorage(db)
+    storage.set_cached_response("k_fresh", "google_flights_direct", [{"a": 1}])
+    with storage._connect() as conn:
+        conn.execute(
+            "INSERT INTO query_cache (cache_key, provider, payload_json, created_at) VALUES (?, ?, ?, ?)",
+            ("k_old", "google_flights_direct", "[]", "2020-01-01T00:00:00+00:00"),
+        )
+    deleted = storage.prune_old_data(history_retention_days=7, cache_retention_hours=3)
+    assert deleted == 1
+    assert storage.get_cached_response("k_fresh", ttl_minutes=60) == [{"a": 1}]
+    assert storage.get_cached_response("k_old", ttl_minutes=999999) is None

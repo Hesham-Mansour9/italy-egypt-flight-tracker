@@ -9,6 +9,7 @@ from flight_tracker.providers.direct_gf_provider import (
     _build_multi_airport_tfs,
     _build_multi_origin_tfs,
     parse_fast_flights_results,
+    parse_google_flights_html,
 )
 from flight_tracker.providers.duffel_provider import parse_duffel_response
 from flight_tracker.providers.serpapi_provider import parse_serpapi_response
@@ -190,9 +191,8 @@ def test_build_multi_airport_tfs_and_batch_planning() -> None:
     out_req = SearchRequest(origins=["MXP", "BGY", "LIN"], destinations=["CAI"], outbound_date="2027-01-22")
     out_batches = provider._plan_search_batches(["MXP", "BGY", "LIN"], ["CAI"], out_req)
     assert out_batches == [
-        (["MXP"], ["CAI"], False),
         (["BGY"], ["CAI"], False),
-        (["LIN"], ["CAI"], False),
+        (["MXP", "LIN"], ["CAI"], False),
     ]
 
     ret_req = SearchRequest(
@@ -206,3 +206,40 @@ def test_build_multi_airport_tfs_and_batch_planning() -> None:
         (["SPX"], ["MXP", "BGY", "LIN"], True),
         (["ALY", "SSH", "HRG"], ["MXP", "BGY", "LIN"], True),
     ]
+
+
+def test_parse_google_flights_html_handles_best_flights_and_unpriced_itineraries() -> None:
+    import json
+
+    def _itinerary(orig: str, dest: str, carrier_code: str, carrier_name: str, fare_entry, include_extras: bool = True):
+        seg = [None] * 22
+        seg[3], seg[4], seg[5], seg[6] = orig, f"{orig} Airport", f"{dest} Airport", dest
+        seg[8], seg[10] = [15, 50], [20, 35]
+        seg[11], seg[17] = 225, "A320"
+        seg[20] = [2027, 1, 19]
+        seg[21] = [2027, 1, 19]
+        flight = [carrier_code, [carrier_name], [seg]]
+        if include_extras:
+            flight.extend([None] * 19 + [None])  # flight[22] = None (missing carbon emissions!)
+        return [flight, fare_entry]
+
+    payload = [None] * 8
+    # payload[2] = Best Flights (ignored by PyPI fast-flights 3.1.0!)
+    payload[2] = [[_itinerary("BGY", "CAI", "NP", "Nile Air", [[None, 127]], include_extras=False)]]
+    # payload[3] = Other Flights with unpriced itineraries mixed in (crashed PyPI fast-flights 3.1.0!)
+    payload[3] = [[
+        _itinerary("MXP", "CAI", "MS", "EgyptAir", None),
+        _itinerary("MXP", "CAI", "AZ", "ITA Airways", [[]]),
+        _itinerary("MXP", "CAI", "SM", "Air Cairo", [[None, 165]], include_extras=True),
+    ]]
+
+    html = f"<html><body><script>AF_initDataCallback({{key: 'ds:1', data:{json.dumps(payload)}, sideChannel: {{}}}});</script></body></html>"
+    parsed_items = parse_google_flights_html(html)
+    assert len(parsed_items) == 2
+    assert [x.price for x in parsed_items] == [127, 165]
+
+    req = SearchRequest(origins=["MXP", "BGY", "LIN"], destinations=["CAI"], outbound_date="2027-01-19")
+    offers = parse_fast_flights_results(parsed_items, "BGY", "CAI", req)
+    assert len(offers) == 2
+    assert offers[0].airline_code == "NP" and offers[0].origin == "BGY" and offers[0].base_fare_eur == 127.0
+    assert offers[1].airline_code == "SM" and offers[1].origin == "MXP" and offers[1].base_fare_eur == 165.0

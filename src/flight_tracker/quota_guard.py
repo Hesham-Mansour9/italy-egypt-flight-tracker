@@ -63,9 +63,15 @@ class QuotaGuard:
             }
         return summary
 
-    def get_cached(self, provider: str, params: dict[str, Any]) -> Any | None:
+    def get_cached(
+        self,
+        provider: str,
+        params: dict[str, Any],
+        ttl_override_minutes: int | None = None,
+    ) -> Any | None:
         key = self.storage.build_cache_key(provider, params)
-        return self.storage.get_cached_response(key, self.cache_ttl_minutes)
+        ttl = self.cache_ttl_minutes if ttl_override_minutes is None else ttl_override_minutes
+        return self.storage.get_cached_response(key, ttl)
 
     def put_cache(self, provider: str, params: dict[str, Any], payload: Any) -> None:
         key = self.storage.build_cache_key(provider, params)

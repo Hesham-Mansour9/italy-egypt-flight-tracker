@@ -250,7 +250,7 @@ def run_scan(
     def _run_batch(requests: list[SearchRequest]) -> list[RawFlightOffer]:
         collected: list[RawFlightOffer] = []
         if active_provider.name == "google_flights_direct" and len(requests) > 1:
-            with ThreadPoolExecutor(max_workers=min(3, len(requests))) as pool:
+            with ThreadPoolExecutor(max_workers=min(2, len(requests))) as pool:
                 futures = [pool.submit(active_provider.search_flights, r) for r in requests]
                 for fut in as_completed(futures):
                     collected.extend(fut.result())
@@ -302,7 +302,7 @@ def run_scan(
         ]
         rt_requests: list[SearchRequest] = []
         if settings.include_same_airline_round_trips and active_provider.name in {"google_flights_direct", "mock"}:
-            rt_stays = sorted({s for s in (1, 3, 7) if settings.min_stay_days <= s <= settings.max_stay_days})
+            rt_stays = sorted({s for s in (3, 7) if settings.min_stay_days <= s <= settings.max_stay_days})
             if not rt_stays:
                 rt_stays = [settings.min_stay_days]
             rt_dests = ["CAI"] if "CAI" in settings.destination_list else settings.destination_list
@@ -324,6 +324,8 @@ def run_scan(
         return_raw = _run_batch(ret_requests)
         round_trip_raw = _run_batch(rt_requests) if rt_requests else []
         all_raw = [*outbound_raw, *return_raw, *round_trip_raw]
+        if hasattr(active_provider, "get_and_reset_stats"):
+            logger.info("DirectGF telemetry: %s", active_provider.get_and_reset_stats())
 
         ranked_by_date = build_short_stay_offers_by_date(
             outbound_raw=outbound_raw,
@@ -376,6 +378,10 @@ def run_scan(
             dry_run=dry_run,
             force_heartbeat=force_heartbeat,
         )
+        if not dry_run:
+            pruned = store.prune_old_data()
+            if pruned:
+                logger.info("Pruned %d expired history/cache rows from SQLite.", pruned)
         return ScanSummary(
             provider_used=active_provider.name,
             dates_scanned=date_pairs,
