@@ -241,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_scan = sub.add_parser("scan", help="Run a flight scan across configured origins/destinations")
-    p_scan.add_argument("--provider", choices=["auto", "serpapi", "duffel", "google_flights_direct", "mock"])
+    p_scan.add_argument("--provider", choices=["auto", "serpapi", "duffel", "google_flights_direct", "kiwi", "mock"])
     p_scan.add_argument("--dry-run", action="store_true", help="Do not persist state or send external notifications")
     p_scan.add_argument("--include-red-sea", action="store_true", help="Include SSH & HRG destinations")
     p_scan.add_argument("--trip-type", choices=["short_stay_combo", "one_way", "round_trip"])

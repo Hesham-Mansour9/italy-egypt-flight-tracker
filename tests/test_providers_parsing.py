@@ -11,6 +11,7 @@ from flight_tracker.providers.direct_gf_provider import (
     parse_fast_flights_results,
     parse_google_flights_html,
 )
+from flight_tracker.providers.kiwi_provider import parse_kiwi_response
 from flight_tracker.providers.duffel_provider import parse_duffel_response
 from flight_tracker.providers.serpapi_provider import parse_serpapi_response
 
@@ -243,3 +244,59 @@ def test_parse_google_flights_html_handles_best_flights_and_unpriced_itineraries
     assert len(offers) == 2
     assert offers[0].airline_code == "NP" and offers[0].origin == "BGY" and offers[0].base_fare_eur == 127.0
     assert offers[1].airline_code == "SM" and offers[1].origin == "MXP" and offers[1].base_fare_eur == 165.0
+
+
+def test_parse_kiwi_graphql_response() -> None:
+    req = SearchRequest(
+        origins=["MXP", "BGY", "LIN"],
+        destinations=["CAI"],
+        outbound_date="2027-01-19",
+        max_stops=1,
+    )
+    payload = {
+        "data": {
+            "onewayItineraries": {
+                "itineraries": [
+                    {
+                        "priceEur": {"amount": "87"},
+                        "duration": 13500,
+                        "bookingOptions": {
+                            "edges": [
+                                {"node": {"bookingUrl": "/en/booking/?direct=true&currency=eur"}}
+                            ]
+                        },
+                        "sector": {
+                            "sectorSegments": [
+                                {
+                                    "segment": {
+                                        "code": "402",
+                                        "duration": 13500,
+                                        "source": {
+                                            "localTime": "2027-01-19T18:30:00",
+                                            "station": {"code": "MXP", "name": "Milan Malpensa"},
+                                        },
+                                        "destination": {
+                                            "localTime": "2027-01-19T23:15:00",
+                                            "station": {"code": "CAI", "name": "Cairo Intl"},
+                                        },
+                                        "carrier": {"code": "SM", "name": "Air Cairo"},
+                                    }
+                                }
+                            ]
+                        },
+                    }
+                ]
+            }
+        }
+    }
+    offers = parse_kiwi_response(payload, req)
+    assert len(offers) == 1
+    assert offers[0].provider == "kiwi_graphql"
+    assert offers[0].airline_code == "SM"
+    assert offers[0].origin == "MXP"
+    assert offers[0].destination == "CAI"
+    assert offers[0].departure_dt == "2027-01-19 18:30"
+    assert offers[0].arrival_dt == "2027-01-19 23:15"
+    assert offers[0].duration_minutes == 225
+    assert offers[0].base_fare_eur == 87.0
+    assert offers[0].booking_url.startswith("https://www.kiwi.com/en/booking/")

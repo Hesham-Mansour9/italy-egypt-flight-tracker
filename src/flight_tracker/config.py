@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     tracking_granularity: Literal["corridor_date", "route_date"] = "corridor_date"
 
     # Providers & Quota Guard
-    provider_mode: Literal["auto", "serpapi", "duffel", "google_flights_direct", "mock"] = "auto"
+    provider_mode: Literal["auto", "serpapi", "duffel", "google_flights_direct", "kiwi", "mock"] = "auto"
     serpapi_api_key: str = ""
     serpapi_fetch_booking_options: bool = False
     serpapi_daily_limit: int = Field(default=8, ge=1)

@@ -237,7 +237,7 @@ def test_zero_offers_warning_sends_audible_telegram_alert_with_cooldown(tmp_path
     from flight_tracker.providers.base import FlightProvider, SearchRequest
 
     class _EmptyProvider(FlightProvider):
-        name = "google_flights_direct"
+        name = "kiwi_graphql"
 
         def is_configured(self) -> bool:
             return True

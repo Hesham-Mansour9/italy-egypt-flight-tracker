@@ -30,6 +30,7 @@ on:
           - auto
           - serpapi
           - duffel
+          - kiwi
           - google_flights_direct
           - mock
 

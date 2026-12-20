@@ -24,6 +24,7 @@ from .providers import (
     DirectGoogleFlightsProvider,
     DuffelProvider,
     FlightProvider,
+    KiwiProvider,
     MockProvider,
     SearchRequest,
     SerpApiProvider,
@@ -94,6 +95,7 @@ def resolve_provider(
         quota_guard=quota_guard,
     )
     direct = DirectGoogleFlightsProvider(quota_guard=quota_guard)
+    kiwi = KiwiProvider(quota_guard=quota_guard)
     mock = MockProvider(price_delta_eur=mock_price_delta, wizz_delta_eur=mock_wizz_delta)
 
     if mode == "mock":
@@ -102,14 +104,18 @@ def resolve_provider(
         return serpapi
     if mode == "duffel":
         return duffel
+    if mode == "kiwi":
+        return kiwi
     if mode == "google_flights_direct":
         return direct
 
-    # Auto waterfall: SerpApi (if key & quota) -> Duffel (if token & quota) -> Direct Google Flights
+    # Auto waterfall: SerpApi (if key & quota) -> Duffel (if token & quota) -> Kiwi GraphQL -> Direct Google Flights
     if serpapi.is_configured() and quota_guard.can_spend("serpapi"):
         return serpapi
     if duffel.is_configured() and quota_guard.can_spend("duffel"):
         return duffel
+    if kiwi.is_configured():
+        return kiwi
     if direct.is_configured():
         return direct
 
@@ -249,6 +255,8 @@ def run_scan(
     date_pairs = settings.resolve_search_dates(reference_today=reference_today)
     def _run_batch(requests: list[SearchRequest]) -> list[RawFlightOffer]:
         collected: list[RawFlightOffer] = []
+        if active_provider.name == "kiwi_graphql" and hasattr(active_provider, "search_batch"):
+            return active_provider.search_batch(requests)
         if active_provider.name == "google_flights_direct" and len(requests) > 1:
             with ThreadPoolExecutor(max_workers=min(2, len(requests))) as pool:
                 futures = [pool.submit(active_provider.search_flights, r) for r in requests]
@@ -323,6 +331,19 @@ def run_scan(
         outbound_raw = _run_batch(out_requests)
         return_raw = _run_batch(ret_requests)
         round_trip_raw = _run_batch(rt_requests) if rt_requests else []
+        provider_label = active_provider.name
+        if active_provider.name == "google_flights_direct" and (not outbound_raw or not return_raw):
+            kiwi_fallback = KiwiProvider(quota_guard=quota_guard)
+            logger.warning(
+                "google_flights_direct returned empty leg(s) (out=%d, ret=%d); failing over to kiwi_graphql.",
+                len(outbound_raw),
+                len(return_raw),
+            )
+            if not outbound_raw:
+                outbound_raw = kiwi_fallback.search_batch(out_requests)
+            if not return_raw:
+                return_raw = kiwi_fallback.search_batch(ret_requests)
+            provider_label = f"{active_provider.name}+kiwi_graphql"
         all_raw = [*outbound_raw, *return_raw, *round_trip_raw]
         if hasattr(active_provider, "get_and_reset_stats"):
             logger.info("DirectGF telemetry: %s", active_provider.get_and_reset_stats())
@@ -362,7 +383,7 @@ def run_scan(
             settings=settings,
             store=store,
             active_dispatcher=active_dispatcher,
-            provider_name=active_provider.name,
+            provider_name=provider_label,
             dates_count=len(date_pairs),
             raw_offer_count=len(all_raw),
             dry_run=dry_run,
@@ -383,7 +404,7 @@ def run_scan(
             if pruned:
                 logger.info("Pruned %d expired history/cache rows from SQLite.", pruned)
         return ScanSummary(
-            provider_used=active_provider.name,
+            provider_used=provider_label,
             dates_scanned=date_pairs,
             raw_offer_count=len(all_raw),
             evaluations=evaluations,

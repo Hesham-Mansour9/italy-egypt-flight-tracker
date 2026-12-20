@@ -441,7 +441,8 @@ class DirectGoogleFlightsProvider(FlightProvider):
                 should_cache = True
             else:
                 self._inc_stat("live_empty")
-                should_cache = True
+                # Never cache empty results: Azure datacenter throttling can serve empty ds:1 temporarily.
+                should_cache = False
         except FlightsNotFound as exc:
             self._inc_stat("live_empty")
             logger.debug(
@@ -451,7 +452,7 @@ class DirectGoogleFlightsProvider(FlightProvider):
                 request.outbound_date,
                 exc,
             )
-            should_cache = True
+            should_cache = False
         except (TypeError, IndexError, AttributeError, ValueError) as exc:
             self._inc_stat("parse_errors")
             logger.debug(
