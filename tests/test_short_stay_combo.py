@@ -269,7 +269,7 @@ def test_catchy_highlight_shape_for_under_200_and_heavy_checked_bag() -> None:
 def test_cai_only_outbound_with_any_egypt_airport_return_and_limits_formatting() -> None:
     settings = Settings(_env_file=None)
     assert settings.destination_list == ["CAI"]
-    assert settings.return_origin_list == ["CAI", "SPX", "ALY", "SSH", "HRG"]
+    assert settings.return_origin_list == ["CAI", "SPX"]
 
     outbound_raw = [
         _ow("W4", "Wizz Air", "MXP", "SPX", "2027-01-19", "06:25", "11:15", 35.0),
@@ -285,10 +285,10 @@ def test_cai_only_outbound_with_any_egypt_airport_return_and_limits_formatting()
     ]
 
     ranked = build_short_stay_offers_by_date(outbound_raw, return_raw, [], settings, scan_date=SCAN_DATE)["2027-01-19"]
-    assert len(ranked) == 5
+    assert len(ranked) == 2
     assert all(item.offer.destination == "CAI" for item in ranked)
     ret_origins_seen = {item.return_leg.offer.origin for item in ranked if item.return_leg}
-    assert ret_origins_seen == {"SPX", "ALY", "SSH", "HRG", "CAI"}
+    assert ret_origins_seen == {"SPX", "CAI"}
 
     winner = ranked[0]
     assert winner.offer.origin == "BGY"

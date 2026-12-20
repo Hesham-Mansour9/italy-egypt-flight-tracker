@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Route & Airports
     origins: str = "MXP,BGY,LIN"
     destinations: str = "CAI"
-    return_origins: str = "CAI,SPX,ALY,SSH,HRG"
+    return_origins: str = "CAI,SPX"
     include_red_sea_hubs: bool = False
     trip_type: TripType = "short_stay_combo"
     date_from: str = ""

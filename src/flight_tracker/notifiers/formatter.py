@@ -524,7 +524,7 @@ def format_heartbeat_telegram_html(
         f"Live Offers Scanned: {raw_offer_count}",
         f"New Deal Alerts Fired: {alerts_count}",
         f"Target Budget: €{target_budget_eur:.2f}  |  Drop Alert Cap: {drop_label}",
-        "Routes: Milan (MXP, BGY, LIN) → CAI  |  Any Egypt Airport → Milan",
+        "Routes: Milan (MXP, BGY, LIN) → CAI  |  CAI / SPX → Milan",
     ]
     if top_deals:
         lines.extend(["", f"<b>Top {len(top_deals)} Live Options Right Now</b>"])

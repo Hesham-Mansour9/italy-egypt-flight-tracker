@@ -115,11 +115,11 @@ def test_budget_alert_deduplication_and_staircase_drop_triggers(tmp_path: Path) 
 
 
 def test_rolling_date_window_starts_next_day_and_rotates_full_coverage() -> None:
-    # Default scans all 45 days (+1..+45) in a single run, CAI-only outbound, any-Egypt return
+    # Default scans all 45 days (+1..+45) in a single run, CAI-only outbound, CAI/SPX return
     settings = Settings(_env_file=None)
     assert settings.origin_list == ["MXP", "BGY", "LIN"]
     assert settings.destination_list == ["CAI"]
-    assert settings.return_origin_list == ["CAI", "SPX", "ALY", "SSH", "HRG"]
+    assert settings.return_origin_list == ["CAI", "SPX"]
     assert settings.lookahead_days_start == 1
     assert settings.lookahead_days_end == 45
     assert settings.max_dates_per_run == 45
