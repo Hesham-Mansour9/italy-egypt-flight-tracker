@@ -101,8 +101,8 @@ class FlightTrackerStorage:
                 """
             )
 
-    def record_offers(self, deal_key: str, offers: list[NormalizedFlightOffer]) -> None:
-        """Persist all normalized offers from a scan for historical audit."""
+    def record_offers(self, deal_key: str, offers: list[NormalizedFlightOffer], max_rows: int = 5) -> None:
+        """Persist top normalized offers from a scan for historical audit (bounded to prevent DB bloat)."""
         if not offers:
             return
         now = _utcnow_iso()
@@ -123,7 +123,7 @@ class FlightTrackerStorage:
                 item.breakdown.true_total_eur,
                 item.offer.booking_url,
             )
-            for item in offers
+            for item in offers[:max_rows]
         ]
         with self._connect() as conn:
             conn.executemany(
@@ -352,11 +352,11 @@ class FlightTrackerStorage:
 
     def prune_old_data(
         self,
-        history_retention_days: int = 7,
+        history_retention_days: int = 3,
         cache_retention_hours: int = 3,
         alerts_retention_days: int = 30,
     ) -> int:
-        """Delete expired history/cache rows and compact SQLite DB to prevent cache bloat."""
+        """Delete expired history/cache rows quickly without blocking CI on full VACUUM."""
         now = _utcnow()
         hist_cutoff = (now - timedelta(days=history_retention_days)).isoformat()
         cache_cutoff = (now - timedelta(hours=cache_retention_hours)).isoformat()
@@ -366,13 +366,6 @@ class FlightTrackerStorage:
             c1 = conn.execute("DELETE FROM price_history WHERE recorded_at < ?", (hist_cutoff,)).rowcount
             c2 = conn.execute("DELETE FROM query_cache WHERE created_at < ?", (cache_cutoff,)).rowcount
             c3 = conn.execute("DELETE FROM sent_alerts WHERE sent_at < ?", (alerts_cutoff,)).rowcount
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             total_deleted = max(0, c1) + max(0, c2) + max(0, c3)
-
-        if total_deleted >= 1000:
-            vconn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
-            try:
-                vconn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                vconn.execute("VACUUM;")
-            finally:
-                vconn.close()
         return total_deleted
