@@ -366,6 +366,7 @@ class FlightTrackerStorage:
             c1 = conn.execute("DELETE FROM price_history WHERE recorded_at < ?", (hist_cutoff,)).rowcount
             c2 = conn.execute("DELETE FROM query_cache WHERE created_at < ?", (cache_cutoff,)).rowcount
             c3 = conn.execute("DELETE FROM sent_alerts WHERE sent_at < ?", (alerts_cutoff,)).rowcount
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             total_deleted = max(0, c1) + max(0, c2) + max(0, c3)
+        with self._connect() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         return total_deleted
